@@ -3,6 +3,7 @@ import type {
   AdminAttemptDetail,
   AdminParticipant,
   AdminQuestion,
+  AttemptReviewItem,
   LeaderboardEntry,
   PublicQuestion,
   QuizPublicState,
@@ -63,6 +64,7 @@ function createInitialDemoDb(): DemoDb {
       require_member_code: false,
       ignore_diacritics: true,
       show_public_leaderboard: true,
+      show_answers_after_submit: true,
       question_time_limit_seconds: 0,
       question_count: 0,
       updated_at: now,
@@ -209,6 +211,7 @@ export async function getClientAttemptStatus(): Promise<ClientAttemptStatus> {
       status: 'submitted',
       result: {
         attempt_id: existing.id,
+        attempt_secret: existing.attempt_secret,
         player_name: existing.player_name,
         score: existing.score,
         total_questions: existing.total_questions,
@@ -241,6 +244,7 @@ export async function getQuizPublicState(): Promise<QuizPublicState> {
     enable_member_code: db.settings.enable_member_code,
     require_member_code: db.settings.require_member_code,
     show_public_leaderboard: db.settings.show_public_leaderboard,
+    show_answers_after_submit: db.settings.show_answers_after_submit ?? true,
     question_time_limit_seconds: db.settings.question_time_limit_seconds ?? 0,
     question_count: activeCount,
   };
@@ -505,6 +509,7 @@ export async function submitQuizAttempt(
   return {
     already_submitted: false,
     attempt_id: attempt.id,
+    attempt_secret: attempt.attempt_secret,
     player_name: attempt.player_name,
     score: attempt.score,
     total_questions: attempt.total_questions,
@@ -513,6 +518,45 @@ export async function submitQuizAttempt(
     duration_ms: durationMs,
     rank: rank > 0 ? rank : null,
   };
+}
+
+export async function getAttemptReview(
+  attemptId: string,
+  attemptSecret: string
+): Promise<AttemptReviewItem[]> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.rpc('get_attempt_review', {
+      p_attempt_id: attemptId,
+      p_attempt_secret: attemptSecret,
+    });
+    if (error) throw formatRpcError(error);
+    return (data ?? []) as AttemptReviewItem[];
+  }
+
+  const db = readDemoDb();
+  if (db.settings.show_answers_after_submit === false) {
+    return [];
+  }
+  const attempt = db.attempts.find(
+    (a) => a.id === attemptId && a.attempt_secret === attemptSecret && a.status === 'submitted'
+  );
+  if (!attempt) return [];
+
+  return [...db.questions]
+    .filter((q) => q.is_active || Boolean(attempt.answers[q.id]))
+    .sort((a, b) => a.order_index - b.order_index)
+    .map((q) => {
+      const ans = attempt.answers[q.id];
+      return {
+        question_id: q.id,
+        order_index: q.order_index,
+        image_url: q.image_url,
+        player_answer: ans?.answer_text ?? '',
+        correct_answer: q.correct_answer,
+        explanation: q.explanation ?? '',
+        is_correct: Boolean(ans?.is_correct),
+      };
+    });
 }
 
 export async function getPublicLeaderboard(limit = 100): Promise<LeaderboardEntry[]> {
@@ -628,6 +672,7 @@ export async function adminUpdateSettings(
       require_member_code: updates.enable_member_code ? updates.require_member_code : false,
       ignore_diacritics: updates.ignore_diacritics,
       show_public_leaderboard: updates.show_public_leaderboard,
+      show_answers_after_submit: updates.show_answers_after_submit ?? true,
       question_time_limit_seconds: safeQuestionTimeLimit,
     };
     const { data, error } = await supabase
@@ -701,6 +746,7 @@ export async function adminUpsertQuestion(input: {
   is_active: boolean;
   correct_answer: string;
   accepted_answers: string[];
+  explanation?: string;
 }): Promise<string> {
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase.rpc('admin_upsert_question', {
@@ -711,6 +757,7 @@ export async function adminUpsertQuestion(input: {
       p_is_active: input.is_active,
       p_correct_answer: input.correct_answer,
       p_accepted_answers: input.accepted_answers,
+      p_explanation: input.explanation ?? '',
     });
     if (error) throw formatRpcError(error);
     return String(data);
@@ -721,6 +768,7 @@ export async function adminUpsertQuestion(input: {
   const cleanAccepted = Array.from(
     new Set(input.accepted_answers.map((s) => s.trim()).filter(Boolean))
   );
+  const cleanExplanation = (input.explanation ?? '').trim().slice(0, 1000);
 
   if (input.id) {
     const idx = db.questions.findIndex((q) => q.id === input.id);
@@ -733,6 +781,7 @@ export async function adminUpsertQuestion(input: {
       is_active: input.is_active,
       correct_answer: input.correct_answer.trim(),
       accepted_answers: cleanAccepted,
+      explanation: cleanExplanation,
       updated_at: now,
     };
     writeDemoDb(db);
@@ -748,6 +797,7 @@ export async function adminUpsertQuestion(input: {
     is_active: input.is_active,
     correct_answer: input.correct_answer.trim(),
     accepted_answers: cleanAccepted,
+    explanation: cleanExplanation,
     created_at: now,
     updated_at: now,
   });

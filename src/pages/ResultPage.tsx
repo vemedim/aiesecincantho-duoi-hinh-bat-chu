@@ -1,10 +1,23 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Trophy, Clock, Award, Home, Sparkles } from 'lucide-react';
+import {
+  Trophy,
+  Clock,
+  Award,
+  Home,
+  Sparkles,
+  CheckCircle2,
+  XCircle,
+  BookOpen,
+  Lightbulb,
+  Loader2,
+  X,
+} from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { CeMascot } from '../components/CeMascot';
 import { useQuizSession } from '../context/QuizSessionContext';
-import { getClientAttemptStatus } from '../services/quizService';
+import { getAttemptReview, getClientAttemptStatus } from '../services/quizService';
+import type { AttemptReviewItem } from '../types/quiz';
 import { formatDurationCompact, formatDurationVietnamese } from '../utils/format';
 
 function getCeCongratsMessage(score: number, total: number): { headline: string; message: string } {
@@ -41,7 +54,12 @@ export const ResultPage: React.FC = () => {
   const navigate = useNavigate();
   const { lastResult, setLastResult, clearActiveSession } = useQuizSession();
 
+  const [reviewItems, setReviewItems] = useState<AttemptReviewItem[]>([]);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [zoomedImage, setZoomedImage] = useState<string | null>(null);
+
   const lastAttemptId = lastResult?.attempt_id ?? null;
+  const lastAttemptSecret = lastResult?.attempt_secret ?? null;
 
   useEffect(() => {
     if (!lastAttemptId) {
@@ -55,7 +73,6 @@ export const ResultPage: React.FC = () => {
         .then((res) => {
           if (!mounted) return;
           if (res.status === 'none') {
-            // Admin deleted this player -> reset cleanly to home so they can play from scratch
             clearActiveSession();
             setLastResult(null);
             navigate('/', { replace: true });
@@ -76,6 +93,26 @@ export const ResultPage: React.FC = () => {
     };
   }, [lastAttemptId, navigate, setLastResult, clearActiveSession]);
 
+  // Load official answers & explanations once submitted (server-verified via attempt_secret)
+  useEffect(() => {
+    if (!lastAttemptId || !lastAttemptSecret) return;
+    let mounted = true;
+    setReviewLoading(true);
+    getAttemptReview(lastAttemptId, lastAttemptSecret)
+      .then((items) => {
+        if (mounted) setReviewItems(items);
+      })
+      .catch(() => {
+        if (mounted) setReviewItems([]);
+      })
+      .finally(() => {
+        if (mounted) setReviewLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [lastAttemptId, lastAttemptSecret]);
+
   if (!lastResult) return null;
 
   const { headline, message } = getCeCongratsMessage(
@@ -85,13 +122,13 @@ export const ResultPage: React.FC = () => {
 
   return (
     <Layout>
-      <div className="max-w-2xl mx-auto animate-ce-fade-up">
+      <div className="max-w-3xl mx-auto space-y-6 animate-ce-fade-up">
         <div className="bg-white rounded-3xl border border-blue-100 shadow-xl shadow-blue-900/5 overflow-hidden">
           {/* Celebratory Top Banner */}
           <div className="relative bg-gradient-to-br from-[#037EF3] via-[#0A84FF] to-[#025BB5] text-white px-6 py-8 sm:p-10 text-center">
             <div className="pointer-events-none absolute -top-12 -right-12 w-48 h-48 rounded-full bg-[#FFC845]/25 blur-2xl" />
             <div className="relative flex flex-col items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold text-[#FFE066]">
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold text-[#FFE066] whitespace-nowrap">
                 <Sparkles className="w-3.5 h-3.5" />
                 HOÀN THÀNH THỬ THÁCH
               </span>
@@ -171,22 +208,162 @@ export const ResultPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
               <Link
                 to="/leaderboard"
-                className="w-full sm:flex-1 py-3.5 px-5 rounded-2xl bg-[#FFC845] hover:bg-[#F5BA2E] text-[#024A94] font-extrabold text-sm sm:text-base shadow-md shadow-amber-400/20 transition-all flex items-center justify-center gap-2"
+                className="w-full sm:flex-1 py-3.5 px-5 rounded-2xl bg-[#FFC845] hover:bg-[#F5BA2E] text-[#024A94] font-extrabold text-sm sm:text-base shadow-md shadow-amber-400/20 transition-all flex items-center justify-center gap-2 whitespace-nowrap"
               >
-                <Trophy className="w-5 h-5" />
+                <Trophy className="w-5 h-5 shrink-0" />
                 <span>Xem Bảng Xếp Hạng</span>
               </Link>
               <Link
                 to="/"
-                className="w-full sm:w-auto py-3.5 px-5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm sm:text-base transition-colors flex items-center justify-center gap-2"
+                className="w-full sm:w-auto py-3.5 px-5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm sm:text-base transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
               >
-                <Home className="w-4 h-4" />
+                <Home className="w-4 h-4 shrink-0" />
                 <span>Trang chủ</span>
               </Link>
             </div>
           </div>
         </div>
+
+        {/* Post-Submit Answers & Explanations Section */}
+        {reviewLoading ? (
+          <div className="bg-white rounded-3xl border border-blue-100 p-8 flex items-center justify-center gap-2 text-sm text-slate-500">
+            <Loader2 className="w-5 h-5 animate-spin text-[#037EF3]" />
+            <span>Đang tải đáp án & giải thích...</span>
+          </div>
+        ) : (
+          reviewItems.length > 0 && (
+            <section className="bg-white rounded-3xl border border-blue-100 shadow-sm p-5 sm:p-7 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#037EF3] flex items-center justify-center shrink-0">
+                    <BookOpen className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">
+                      Đáp án & Giải thích từ Cê
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Xem lại từng câu hỏi, đáp án đúng và lời giải chi tiết
+                    </p>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-blue-50 text-[#037EF3] text-xs font-extrabold whitespace-nowrap">
+                  {reviewItems.filter((i) => i.is_correct).length}/{reviewItems.length} câu đúng
+                </span>
+              </div>
+
+              <div className="space-y-4">
+                {reviewItems.map((item, idx) => (
+                  <div
+                    key={item.question_id}
+                    className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${
+                      item.is_correct
+                        ? 'bg-emerald-50/40 border-emerald-200/80'
+                        : 'bg-slate-50/80 border-slate-200/80'
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-start gap-4">
+                      {/* Thumbnail */}
+                      <button
+                        type="button"
+                        onClick={() => setZoomedImage(item.image_url)}
+                        className="w-full sm:w-36 h-28 rounded-xl bg-white border border-slate-200/80 overflow-hidden flex items-center justify-center p-1.5 shrink-0 cursor-zoom-in"
+                        title="Nhấn để xem ảnh lớn"
+                      >
+                        <img
+                          src={item.image_url}
+                          alt={`Câu ${idx + 1}`}
+                          className="max-h-full max-w-full object-contain rounded-lg"
+                        />
+                      </button>
+
+                      {/* Answer Comparison */}
+                      <div className="flex-1 min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-display font-bold text-slate-900">
+                            Câu {idx + 1}
+                          </span>
+                          {item.is_correct ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold whitespace-nowrap">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Chính xác (+1 điểm)
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 text-xs font-bold whitespace-nowrap">
+                              <XCircle className="w-3.5 h-3.5" />
+                              Chưa đúng (0 điểm)
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+                          <div className="rounded-xl bg-white border border-slate-200/80 px-3 py-2">
+                            <div className="text-[11px] font-bold uppercase text-slate-400">
+                              Bạn đã trả lời
+                            </div>
+                            <div
+                              className={`font-semibold mt-0.5 ${
+                                item.player_answer
+                                  ? item.is_correct
+                                    ? 'text-emerald-700'
+                                    : 'text-red-600'
+                                  : 'text-slate-400 italic'
+                              }`}
+                            >
+                              {item.player_answer || '(Bỏ trống)'}
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-blue-50/70 border border-blue-100 px-3 py-2">
+                            <div className="text-[11px] font-bold uppercase text-[#037EF3]">
+                              Đáp án đúng
+                            </div>
+                            <div className="font-extrabold text-[#025BB5] mt-0.5">
+                              {item.correct_answer}
+                            </div>
+                          </div>
+                        </div>
+
+                        {item.explanation && (
+                          <div className="rounded-xl bg-amber-50/90 border border-amber-200/80 px-3.5 py-2.5 text-xs sm:text-sm text-amber-900 leading-relaxed flex items-start gap-2">
+                            <Lightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                            <div>
+                              <strong className="font-bold">Giải thích:</strong> {item.explanation}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )
+        )}
       </div>
+
+      {/* Image Lightbox Modal */}
+      {zoomedImage && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setZoomedImage(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setZoomedImage(null)}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Đóng ảnh phóng to"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={zoomedImage}
+            alt="Phóng to hình câu hỏi"
+            className="max-h-[90vh] max-w-[95vw] object-contain rounded-2xl shadow-2xl bg-white"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </Layout>
   );
 };

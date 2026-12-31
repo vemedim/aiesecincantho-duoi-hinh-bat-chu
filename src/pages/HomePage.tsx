@@ -107,6 +107,7 @@ export const HomePage: React.FC = () => {
         clearActiveSession();
         setLastResult({
           attempt_id: response.attempt.attempt_id ?? response.attempt.id ?? '',
+          attempt_secret: response.attempt.attempt_secret,
           player_name: response.attempt.player_name,
           score: response.attempt.score,
           total_questions: response.attempt.total_questions,

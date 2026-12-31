@@ -24,6 +24,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
   const [acceptedAnswers, setAcceptedAnswers] = useState<string[]>(
     question?.accepted_answers ?? []
   );
+  const [explanation, setExplanation] = useState(question?.explanation ?? '');
   const [variantDraft, setVariantDraft] = useState('');
   const [isActive, setIsActive] = useState(question?.is_active ?? true);
 
@@ -99,6 +100,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
         is_active: isActive,
         correct_answer: correctAnswer.trim(),
         accepted_answers: finalVariants,
+        explanation: explanation.trim(),
       });
       await onSaved();
       onClose();
@@ -284,6 +286,28 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Explanation shown after submit */}
+          <div>
+            <label
+              htmlFor="q_explanation"
+              className="block text-sm font-bold text-slate-700 mb-1.5"
+            >
+              Giải thích đáp án{' '}
+              <span className="text-slate-400 font-normal">
+                (hiển thị cho người chơi sau khi nộp bài)
+              </span>
+            </label>
+            <textarea
+              id="q_explanation"
+              rows={2}
+              maxLength={1000}
+              value={explanation}
+              onChange={(e) => setExplanation(e.target.value)}
+              placeholder="Ví dụ: Hình bông hoa hướng về mặt trời → Hoa hướng dương!"
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-[#037EF3] outline-none text-sm"
+            />
           </div>
 
           {/* Prompt Hint */}

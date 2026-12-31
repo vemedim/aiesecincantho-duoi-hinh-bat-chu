@@ -10,6 +10,7 @@ interface BulkItem {
   previewUrl: string;
   correctAnswer: string;
   acceptedText: string;
+  explanation: string;
   promptHint: string;
 }
 
@@ -50,6 +51,7 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
         previewUrl: URL.createObjectURL(file),
         correctAnswer: '',
         acceptedText: '',
+        explanation: '',
         promptHint: '',
       });
     });
@@ -114,6 +116,7 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
           is_active: true,
           correct_answer: item.correctAnswer.trim(),
           accepted_answers: acceptedAnswers,
+          explanation: item.explanation.trim(),
         });
       }
 
@@ -266,6 +269,15 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-[#037EF3] outline-none text-xs"
                       />
                     </div>
+
+                    <input
+                      type="text"
+                      maxLength={1000}
+                      value={item.explanation}
+                      onChange={(e) => updateItem(item.localId, { explanation: e.target.value })}
+                      placeholder="Giải thích đáp án sau khi nộp bài (không bắt buộc)"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-[#037EF3] outline-none text-xs"
+                    />
                   </div>
                 </div>
               ))}

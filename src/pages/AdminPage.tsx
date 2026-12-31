@@ -636,6 +636,12 @@ export const AdminPage: React.FC = () => {
                       {q.prompt_hint && (
                         <p className="text-xs text-slate-500">Gợi ý: {q.prompt_hint}</p>
                       )}
+
+                      {q.explanation && (
+                        <p className="text-xs text-amber-700 bg-amber-50/70 border border-amber-100 rounded-lg px-2.5 py-1 line-clamp-2">
+                          💡 Giải thích: {q.explanation}
+                        </p>
+                      )}
                     </div>
 
                     {/* Actions */}
@@ -999,6 +1005,26 @@ export const AdminPage: React.FC = () => {
                   checked={settings.ignore_diacritics}
                   onChange={(e) =>
                     setSettings({ ...settings, ignore_diacritics: e.target.checked })
+                  }
+                  className="w-5 h-5 accent-[#037EF3] mt-0.5 cursor-pointer"
+                />
+              </label>
+
+              <label className="md:col-span-2 flex items-start justify-between gap-4 p-4 rounded-2xl border border-slate-200 hover:border-blue-200 cursor-pointer">
+                <div>
+                  <div className="font-bold text-slate-900 text-sm">
+                    Hiển thị đáp án & giải thích cho người chơi sau khi nộp bài
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Khi bật: người chơi chỉ thấy đáp án đúng và lời giải thích ở trang Kết quả sau
+                    khi đã nộp bài (tuyệt đối không lộ trong lúc chơi).
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.show_answers_after_submit ?? true}
+                  onChange={(e) =>
+                    setSettings({ ...settings, show_answers_after_submit: e.target.checked })
                   }
                   className="w-5 h-5 accent-[#037EF3] mt-0.5 cursor-pointer"
                 />
