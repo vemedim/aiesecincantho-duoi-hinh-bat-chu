@@ -637,10 +637,17 @@ export const AdminPage: React.FC = () => {
                         <p className="text-xs text-slate-500">Gợi ý: {q.prompt_hint}</p>
                       )}
 
-                      {q.explanation && (
-                        <p className="text-xs text-amber-700 bg-amber-50/70 border border-amber-100 rounded-lg px-2.5 py-1 line-clamp-2">
-                          💡 Giải thích: {q.explanation}
-                        </p>
+                      {(q.explanation || q.explanation_image_url) && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-amber-800 bg-amber-50/70 border border-amber-100 rounded-lg px-2.5 py-1.5">
+                          {q.explanation && (
+                            <span className="line-clamp-2">💡 Giải thích: {q.explanation}</span>
+                          )}
+                          {q.explanation_image_url && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 font-bold whitespace-nowrap">
+                              🖼️ Có ảnh giải thích
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -1168,6 +1175,92 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) => setSettings({ ...settings, closed_message: e.target.value })}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-[#037EF3] outline-none text-sm"
                 />
+              </div>
+            </div>
+
+            {/* Customizable Result Messages (Win / Mid / Lose or Incomplete) */}
+            <div className="space-y-4 pt-4 border-t border-slate-100">
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  Lời nhắn kết quả từ Cê sau khi nộp bài
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tùy chỉnh tiêu đề và nội dung hiển thị khi người chơi thắng, làm khá, hoặc thua /
+                  không hoàn thành hết câu hỏi.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4">
+                {/* Win / High Score */}
+                <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 space-y-2.5">
+                  <div className="text-xs font-extrabold uppercase tracking-wide text-emerald-700">
+                    🏆 Khi thắng / Điểm cao (từ 80% câu đúng trở lên)
+                  </div>
+                  <input
+                    type="text"
+                    value={settings.result_win_title ?? ''}
+                    onChange={(e) => setSettings({ ...settings, result_win_title: e.target.value })}
+                    placeholder="Tiêu đề khi thắng..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-emerald-200 bg-white focus:border-[#037EF3] outline-none text-sm font-bold"
+                  />
+                  <textarea
+                    rows={2}
+                    value={settings.result_win_message ?? ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, result_win_message: e.target.value })
+                    }
+                    placeholder="Lời chúc từ Cê khi thắng..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-emerald-200 bg-white focus:border-[#037EF3] outline-none text-sm"
+                  />
+                </div>
+
+                {/* Mid Score */}
+                <div className="p-4 rounded-2xl bg-blue-50/50 border border-blue-200/80 space-y-2.5">
+                  <div className="text-xs font-extrabold uppercase tracking-wide text-[#037EF3]">
+                    ⭐ Khi làm khá tốt (từ 50% đến 79% câu đúng)
+                  </div>
+                  <input
+                    type="text"
+                    value={settings.result_mid_title ?? ''}
+                    onChange={(e) => setSettings({ ...settings, result_mid_title: e.target.value })}
+                    placeholder="Tiêu đề khi làm khá..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-blue-200 bg-white focus:border-[#037EF3] outline-none text-sm font-bold"
+                  />
+                  <textarea
+                    rows={2}
+                    value={settings.result_mid_message ?? ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, result_mid_message: e.target.value })
+                    }
+                    placeholder="Lời nhắn từ Cê khi làm khá..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-blue-200 bg-white focus:border-[#037EF3] outline-none text-sm"
+                  />
+                </div>
+
+                {/* Lose / Incomplete */}
+                <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2.5">
+                  <div className="text-xs font-extrabold uppercase tracking-wide text-amber-800">
+                    😅 Khi thua / điểm thấp (dưới 50%) hoặc không hoàn thành hết
+                  </div>
+                  <input
+                    type="text"
+                    value={settings.result_lose_title ?? ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, result_lose_title: e.target.value })
+                    }
+                    placeholder="Tiêu đề khi thua / chưa hoàn thành hết..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-amber-200 bg-white focus:border-[#037EF3] outline-none text-sm font-bold"
+                  />
+                  <textarea
+                    rows={2}
+                    value={settings.result_lose_message ?? ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, result_lose_message: e.target.value })
+                    }
+                    placeholder="Lời động viên từ Cê khi thua / chưa hoàn thành hết..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-amber-200 bg-white focus:border-[#037EF3] outline-none text-sm"
+                  />
+                </div>
               </div>
             </div>
 

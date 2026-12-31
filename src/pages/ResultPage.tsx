@@ -11,42 +11,54 @@ import {
   BookOpen,
   Lightbulb,
   Loader2,
+  ZoomIn,
   X,
 } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { CeMascot } from '../components/CeMascot';
 import { useQuizSession } from '../context/QuizSessionContext';
-import { getAttemptReview, getClientAttemptStatus } from '../services/quizService';
-import type { AttemptReviewItem } from '../types/quiz';
+import {
+  getAttemptReview,
+  getClientAttemptStatus,
+  getQuizPublicState,
+} from '../services/quizService';
+import type { AttemptReviewItem, QuizPublicState } from '../types/quiz';
 import { formatDurationCompact, formatDurationVietnamese } from '../utils/format';
 
-function getCeCongratsMessage(score: number, total: number): { headline: string; message: string } {
+function getCeResultMessage(
+  score: number,
+  total: number,
+  hasUnanswered: boolean,
+  publicState: QuizPublicState | null
+): { headline: string; message: string } {
   const ratio = total > 0 ? score / total : 0;
-  if (ratio >= 0.9) {
+
+  if (ratio >= 0.8 && !hasUnanswered) {
     return {
-      headline: 'Đỉnh nóc kịch trần! Em đã bắt trọn Cê rồi!',
+      headline:
+        publicState?.result_win_title?.trim() ||
+        'Đỉnh nóc kịch trần! Em đã bắt trọn Cê rồi!',
       message:
+        publicState?.result_win_message?.trim() ||
         'Cê phục sát đất luôn đó! Phản xạ quá nhanh và tinh mắt hết nấc — mau kiểm tra vị trí của mình trên bảng vàng nhé!',
     };
   }
-  if (ratio >= 0.6) {
+  if (ratio >= 0.5) {
     return {
-      headline: 'Quá xịn luôn! Suýt nữa là bắt trọn Cê rồi!',
+      headline:
+        publicState?.result_mid_title?.trim() ||
+        'Quá xịn luôn! Suýt nữa là bắt trọn Cê rồi!',
       message:
+        publicState?.result_mid_message?.trim() ||
         'Một màn thể hiện cực kỳ ấn tượng ở Kick Off Chặng 2! Cê gửi ngàn trái tim cổ vũ tinh thần chiến hết mình của bạn nha!',
     };
   }
-  if (ratio >= 0.3) {
-    return {
-      headline: 'Cố gắng đáng khen lắm nè!',
-      message:
-        'Cê hơi lém lỉnh một chút nên vài hình hơi hack não đúng không? Cảm ơn bạn đã tham gia nhiệt tình cùng đại gia đình AIESEC!',
-    };
-  }
   return {
-    headline: 'Haha, lần này Cê chạy hơi nhanh rồi!',
+    headline:
+      publicState?.result_lose_title?.trim() || 'Haha, lần này Cê chạy hơi nhanh rồi!',
     message:
-      'Đừng buồn nhé, quan trọng là vui hết mình cùng Kick Off Chặng 2! Cê cảm ơn bạn đã hoàn thành trọn vẹn thử thách hôm nay!',
+      publicState?.result_lose_message?.trim() ||
+      'Đừng buồn nhé, quan trọng là vui hết mình cùng Kick Off Chặng 2! Xem ngay đáp án và lời giải thích của Cê bên dưới nha!',
   };
 }
 
@@ -54,6 +66,7 @@ export const ResultPage: React.FC = () => {
   const navigate = useNavigate();
   const { lastResult, setLastResult, clearActiveSession } = useQuizSession();
 
+  const [publicState, setPublicState] = useState<QuizPublicState | null>(null);
   const [reviewItems, setReviewItems] = useState<AttemptReviewItem[]>([]);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
@@ -68,10 +81,11 @@ export const ResultPage: React.FC = () => {
     }
 
     let mounted = true;
-    const verifyNotDeleted = () => {
-      getClientAttemptStatus()
-        .then((res) => {
+    const syncResultPage = () => {
+      Promise.all([getClientAttemptStatus(), getQuizPublicState()])
+        .then(([res, pub]) => {
           if (!mounted) return;
+          setPublicState(pub);
           if (res.status === 'none') {
             clearActiveSession();
             setLastResult(null);
@@ -85,11 +99,11 @@ export const ResultPage: React.FC = () => {
         });
     };
 
-    verifyNotDeleted();
-    window.addEventListener('focus', verifyNotDeleted);
+    syncResultPage();
+    window.addEventListener('focus', syncResultPage);
     return () => {
       mounted = false;
-      window.removeEventListener('focus', verifyNotDeleted);
+      window.removeEventListener('focus', syncResultPage);
     };
   }, [lastAttemptId, navigate, setLastResult, clearActiveSession]);
 
@@ -115,9 +129,14 @@ export const ResultPage: React.FC = () => {
 
   if (!lastResult) return null;
 
-  const { headline, message } = getCeCongratsMessage(
+  const hasUnanswered =
+    reviewItems.length > 0 && reviewItems.some((item) => !item.player_answer.trim());
+
+  const { headline, message } = getCeResultMessage(
     lastResult.score,
-    lastResult.total_questions
+    lastResult.total_questions,
+    hasUnanswered,
+    publicState
   );
 
   return (
@@ -243,7 +262,7 @@ export const ResultPage: React.FC = () => {
                       Đáp án & Giải thích từ Cê
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Xem lại từng câu hỏi, đáp án đúng và lời giải chi tiết
+                      Xem lại từng câu hỏi, đáp án đúng và hình ảnh/lời giải chi tiết
                     </p>
                   </div>
                 </div>
@@ -263,7 +282,7 @@ export const ResultPage: React.FC = () => {
                     }`}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start gap-4">
-                      {/* Thumbnail */}
+                      {/* Puzzle Thumbnail */}
                       <button
                         type="button"
                         onClick={() => setZoomedImage(item.image_url)}
@@ -277,8 +296,8 @@ export const ResultPage: React.FC = () => {
                         />
                       </button>
 
-                      {/* Answer Comparison */}
-                      <div className="flex-1 min-w-0 space-y-2">
+                      {/* Answer Comparison & Explanation */}
+                      <div className="flex-1 min-w-0 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-display font-bold text-slate-900">
                             Câu {idx + 1}
@@ -324,12 +343,34 @@ export const ResultPage: React.FC = () => {
                           </div>
                         </div>
 
-                        {item.explanation && (
-                          <div className="rounded-xl bg-amber-50/90 border border-amber-200/80 px-3.5 py-2.5 text-xs sm:text-sm text-amber-900 leading-relaxed flex items-start gap-2">
-                            <Lightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                            <div>
-                              <strong className="font-bold">Giải thích:</strong> {item.explanation}
+                        {(item.explanation || item.explanation_image_url) && (
+                          <div className="rounded-xl bg-amber-50/90 border border-amber-200/80 p-3.5 space-y-2.5 text-xs sm:text-sm text-amber-900 leading-relaxed">
+                            <div className="flex items-start gap-2">
+                              <Lightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                              <div>
+                                <strong className="font-bold">Giải thích:</strong>{' '}
+                                {item.explanation || 'Xem hình minh họa giải thích bên dưới:'}
+                              </div>
                             </div>
+
+                            {item.explanation_image_url && (
+                              <button
+                                type="button"
+                                onClick={() => setZoomedImage(item.explanation_image_url!)}
+                                className="group relative w-full rounded-xl bg-white border border-amber-200/80 overflow-hidden flex items-center justify-center p-2 cursor-zoom-in"
+                                title="Nhấn để phóng to ảnh giải thích"
+                              >
+                                <img
+                                  src={item.explanation_image_url}
+                                  alt={`Giải thích câu ${idx + 1}`}
+                                  className="max-h-60 w-auto max-w-full object-contain rounded-lg"
+                                />
+                                <span className="absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/65 text-white text-[11px] font-medium opacity-85 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                                  <ZoomIn className="w-3 h-3" />
+                                  Phóng to
+                                </span>
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -358,7 +399,7 @@ export const ResultPage: React.FC = () => {
           </button>
           <img
             src={zoomedImage}
-            alt="Phóng to hình câu hỏi"
+            alt="Phóng to hình ảnh"
             className="max-h-[90vh] max-w-[95vw] object-contain rounded-2xl shadow-2xl bg-white"
             onClick={(e) => e.stopPropagation()}
           />

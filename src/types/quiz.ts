@@ -9,6 +9,12 @@ export interface QuizPublicState {
   show_public_leaderboard: boolean;
   show_answers_after_submit: boolean;
   question_time_limit_seconds: number;
+  result_win_title?: string;
+  result_win_message?: string;
+  result_mid_title?: string;
+  result_mid_message?: string;
+  result_lose_title?: string;
+  result_lose_message?: string;
   question_count: number;
 }
 
@@ -55,6 +61,7 @@ export interface AttemptReviewItem {
   player_answer: string;
   correct_answer: string;
   explanation: string;
+  explanation_image_url?: string;
   is_correct: boolean;
 }
 
@@ -88,6 +95,7 @@ export interface AdminQuestion {
   correct_answer: string;
   accepted_answers: string[];
   explanation?: string;
+  explanation_image_url?: string;
   created_at?: string;
   updated_at?: string;
 }

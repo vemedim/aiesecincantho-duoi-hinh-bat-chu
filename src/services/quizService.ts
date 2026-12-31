@@ -66,6 +66,15 @@ function createInitialDemoDb(): DemoDb {
       show_public_leaderboard: true,
       show_answers_after_submit: true,
       question_time_limit_seconds: 0,
+      result_win_title: 'Đỉnh nóc kịch trần! Em đã bắt trọn Cê rồi!',
+      result_win_message:
+        'Cê phục sát đất luôn đó! Phản xạ quá nhanh và tinh mắt hết nấc — mau kiểm tra vị trí của mình trên bảng vàng nhé!',
+      result_mid_title: 'Quá xịn luôn! Suýt nữa là bắt trọn Cê rồi!',
+      result_mid_message:
+        'Một màn thể hiện cực kỳ ấn tượng ở Kick Off Chặng 2! Cê gửi ngàn trái tim cổ vũ tinh thần chiến hết mình của bạn nha!',
+      result_lose_title: 'Haha, lần này Cê chạy hơi nhanh rồi!',
+      result_lose_message:
+        'Đừng buồn nhé, quan trọng là vui hết mình cùng Kick Off Chặng 2! Xem ngay đáp án và lời giải thích của Cê bên dưới nha!',
       question_count: 0,
       updated_at: now,
     },
@@ -246,6 +255,12 @@ export async function getQuizPublicState(): Promise<QuizPublicState> {
     show_public_leaderboard: db.settings.show_public_leaderboard,
     show_answers_after_submit: db.settings.show_answers_after_submit ?? true,
     question_time_limit_seconds: db.settings.question_time_limit_seconds ?? 0,
+    result_win_title: db.settings.result_win_title,
+    result_win_message: db.settings.result_win_message,
+    result_mid_title: db.settings.result_mid_title,
+    result_mid_message: db.settings.result_mid_message,
+    result_lose_title: db.settings.result_lose_title,
+    result_lose_message: db.settings.result_lose_message,
     question_count: activeCount,
   };
 }
@@ -554,6 +569,7 @@ export async function getAttemptReview(
         player_answer: ans?.answer_text ?? '',
         correct_answer: q.correct_answer,
         explanation: q.explanation ?? '',
+        explanation_image_url: q.explanation_image_url ?? '',
         is_correct: Boolean(ans?.is_correct),
       };
     });
@@ -674,6 +690,12 @@ export async function adminUpdateSettings(
       show_public_leaderboard: updates.show_public_leaderboard,
       show_answers_after_submit: updates.show_answers_after_submit ?? true,
       question_time_limit_seconds: safeQuestionTimeLimit,
+      result_win_title: updates.result_win_title,
+      result_win_message: updates.result_win_message,
+      result_mid_title: updates.result_mid_title,
+      result_mid_message: updates.result_mid_message,
+      result_lose_title: updates.result_lose_title,
+      result_lose_message: updates.result_lose_message,
     };
     const { data, error } = await supabase
       .from('quiz_settings')
@@ -710,7 +732,10 @@ export async function adminGetQuestions(): Promise<AdminQuestion[]> {
   return [...db.questions].sort((a, b) => a.order_index - b.order_index);
 }
 
-export async function adminUploadQuestionImage(file: File): Promise<string> {
+export async function adminUploadQuestionImage(
+  file: File,
+  folder: 'puzzles' | 'explanations' = 'puzzles'
+): Promise<string> {
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml'];
   if (!allowedTypes.includes(file.type)) {
     throw new Error('Chỉ hỗ trợ ảnh định dạng JPG, PNG, WebP, GIF hoặc SVG.');
@@ -721,7 +746,7 @@ export async function adminUploadQuestionImage(file: File): Promise<string> {
 
   if (isSupabaseConfigured && supabase) {
     const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
-    const filePath = `puzzles/${Date.now()}-${randomUuid().slice(0, 8)}.${ext}`;
+    const filePath = `${folder}/${Date.now()}-${randomUuid().slice(0, 8)}.${ext}`;
     const { error: uploadError } = await supabase.storage
       .from('question-images')
       .upload(filePath, file, {
@@ -747,6 +772,7 @@ export async function adminUpsertQuestion(input: {
   correct_answer: string;
   accepted_answers: string[];
   explanation?: string;
+  explanation_image_url?: string;
 }): Promise<string> {
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase.rpc('admin_upsert_question', {
@@ -758,6 +784,7 @@ export async function adminUpsertQuestion(input: {
       p_correct_answer: input.correct_answer,
       p_accepted_answers: input.accepted_answers,
       p_explanation: input.explanation ?? '',
+      p_explanation_image_url: input.explanation_image_url ?? '',
     });
     if (error) throw formatRpcError(error);
     return String(data);
@@ -769,6 +796,7 @@ export async function adminUpsertQuestion(input: {
     new Set(input.accepted_answers.map((s) => s.trim()).filter(Boolean))
   );
   const cleanExplanation = (input.explanation ?? '').trim().slice(0, 1000);
+  const cleanExplanationImageUrl = (input.explanation_image_url ?? '').trim();
 
   if (input.id) {
     const idx = db.questions.findIndex((q) => q.id === input.id);
@@ -782,6 +810,7 @@ export async function adminUpsertQuestion(input: {
       correct_answer: input.correct_answer.trim(),
       accepted_answers: cleanAccepted,
       explanation: cleanExplanation,
+      explanation_image_url: cleanExplanationImageUrl,
       updated_at: now,
     };
     writeDemoDb(db);
@@ -798,6 +827,7 @@ export async function adminUpsertQuestion(input: {
     correct_answer: input.correct_answer.trim(),
     accepted_answers: cleanAccepted,
     explanation: cleanExplanation,
+    explanation_image_url: cleanExplanationImageUrl,
     created_at: now,
     updated_at: now,
   });

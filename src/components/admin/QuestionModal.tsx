@@ -25,14 +25,19 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
     question?.accepted_answers ?? []
   );
   const [explanation, setExplanation] = useState(question?.explanation ?? '');
+  const [explanationImageUrl, setExplanationImageUrl] = useState(
+    question?.explanation_image_url ?? ''
+  );
   const [variantDraft, setVariantDraft] = useState('');
   const [isActive, setIsActive] = useState(question?.is_active ?? true);
 
   const [uploading, setUploading] = useState(false);
+  const [uploadingExpl, setUploadingExpl] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const explFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -40,13 +45,29 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
     setErrorMsg(null);
     setUploading(true);
     try {
-      const publicUrl = await adminUploadQuestionImage(file);
+      const publicUrl = await adminUploadQuestionImage(file, 'puzzles');
       setImageUrl(publicUrl);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Không thể tải ảnh lên.');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleExplFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    setUploadingExpl(true);
+    try {
+      const publicUrl = await adminUploadQuestionImage(file, 'explanations');
+      setExplanationImageUrl(publicUrl);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Không thể tải ảnh giải thích lên.');
+    } finally {
+      setUploadingExpl(false);
+      if (explFileInputRef.current) explFileInputRef.current.value = '';
     }
   };
 
@@ -101,6 +122,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
         correct_answer: correctAnswer.trim(),
         accepted_answers: finalVariants,
         explanation: explanation.trim(),
+        explanation_image_url: explanationImageUrl.trim(),
       });
       await onSaved();
       onClose();
@@ -289,25 +311,98 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
           </div>
 
           {/* Explanation shown after submit */}
-          <div>
-            <label
-              htmlFor="q_explanation"
-              className="block text-sm font-bold text-slate-700 mb-1.5"
-            >
-              Giải thích đáp án{' '}
-              <span className="text-slate-400 font-normal">
-                (hiển thị cho người chơi sau khi nộp bài)
-              </span>
-            </label>
-            <textarea
-              id="q_explanation"
-              rows={2}
-              maxLength={1000}
-              value={explanation}
-              onChange={(e) => setExplanation(e.target.value)}
-              placeholder="Ví dụ: Hình bông hoa hướng về mặt trời → Hoa hướng dương!"
-              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-[#037EF3] outline-none text-sm"
-            />
+          <div className="space-y-3 p-4 rounded-2xl bg-amber-50/50 border border-amber-200/70">
+            <div>
+              <label
+                htmlFor="q_explanation"
+                className="block text-sm font-bold text-slate-800 mb-1.5"
+              >
+                Giải thích đáp án{' '}
+                <span className="text-slate-400 font-normal">
+                  (hiển thị cho người chơi sau khi nộp bài)
+                </span>
+              </label>
+              <textarea
+                id="q_explanation"
+                rows={2}
+                maxLength={1000}
+                value={explanation}
+                onChange={(e) => setExplanation(e.target.value)}
+                placeholder="Ví dụ: Hình bông hoa hướng về mặt trời → Hoa hướng dương!"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-white focus:border-[#037EF3] outline-none text-sm"
+              />
+            </div>
+
+            {/* Optional Explanation Image Upload */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700">
+                Ảnh minh họa giải thích từng cụm{' '}
+                <span className="text-slate-400 font-normal">(không bắt buộc)</span>
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-3 items-center">
+                <div className="h-28 rounded-xl border-2 border-dashed border-amber-200 bg-white flex items-center justify-center overflow-hidden p-1.5">
+                  {explanationImageUrl ? (
+                    <img
+                      src={explanationImageUrl}
+                      alt="Xem trước ảnh giải thích"
+                      className="max-h-full max-w-full object-contain rounded-lg"
+                    />
+                  ) : (
+                    <div className="text-center text-slate-400 text-[11px] space-y-1">
+                      <ImageIcon className="w-6 h-6 mx-auto text-amber-300" />
+                      <p>Chưa có ảnh giải thích</p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <input
+                    ref={explFileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                    onChange={handleExplFileChange}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={uploadingExpl}
+                      onClick={() => explFileInputRef.current?.click()}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {uploadingExpl ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Đang tải...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Tải ảnh giải thích</span>
+                        </>
+                      )}
+                    </button>
+                    {explanationImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setExplanationImageUrl('')}
+                        className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Xóa ảnh</span>
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={explanationImageUrl}
+                    onChange={(e) => setExplanationImageUrl(e.target.value)}
+                    placeholder="Hoặc dán URL ảnh giải thích..."
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 focus:border-[#037EF3] outline-none"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Prompt Hint */}
@@ -354,7 +449,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving || uploading}
+              disabled={saving || uploading || uploadingExpl}
               className="px-6 py-2.5 rounded-xl bg-[#037EF3] hover:bg-[#0263C7] disabled:opacity-60 text-white font-bold text-sm shadow-sm flex items-center gap-2 cursor-pointer"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
