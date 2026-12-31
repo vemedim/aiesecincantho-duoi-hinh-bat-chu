@@ -63,6 +63,7 @@ function createInitialDemoDb(): DemoDb {
       require_member_code: false,
       ignore_diacritics: true,
       show_public_leaderboard: true,
+      question_time_limit_seconds: 0,
       question_count: 0,
       updated_at: now,
     },
@@ -240,6 +241,7 @@ export async function getQuizPublicState(): Promise<QuizPublicState> {
     enable_member_code: db.settings.enable_member_code,
     require_member_code: db.settings.require_member_code,
     show_public_leaderboard: db.settings.show_public_leaderboard,
+    question_time_limit_seconds: db.settings.question_time_limit_seconds ?? 0,
     question_count: activeCount,
   };
 }
@@ -610,6 +612,11 @@ export async function adminGetSettings(): Promise<QuizSettings> {
 export async function adminUpdateSettings(
   updates: Partial<QuizSettings>
 ): Promise<QuizSettings> {
+  const safeQuestionTimeLimit = Math.max(
+    0,
+    Math.min(600, Math.round(Number(updates.question_time_limit_seconds ?? 0) || 0))
+  );
+
   if (isSupabaseConfigured && supabase) {
     const payload = {
       title: updates.title,
@@ -621,6 +628,7 @@ export async function adminUpdateSettings(
       require_member_code: updates.enable_member_code ? updates.require_member_code : false,
       ignore_diacritics: updates.ignore_diacritics,
       show_public_leaderboard: updates.show_public_leaderboard,
+      question_time_limit_seconds: safeQuestionTimeLimit,
     };
     const { data, error } = await supabase
       .from('quiz_settings')
@@ -636,6 +644,7 @@ export async function adminUpdateSettings(
   db.settings = {
     ...db.settings,
     ...updates,
+    question_time_limit_seconds: safeQuestionTimeLimit,
     require_member_code: updates.enable_member_code
       ? Boolean(updates.require_member_code ?? db.settings.require_member_code)
       : false,

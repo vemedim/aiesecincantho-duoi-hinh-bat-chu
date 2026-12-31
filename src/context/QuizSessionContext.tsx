@@ -6,6 +6,8 @@ interface StoredActiveSession {
   questions: PublicQuestion[];
   answers: Record<string, string>;
   currentIndex: number;
+  questionTimeLimitSec?: number;
+  questionRemainingSec?: Record<string, number>;
 }
 
 interface QuizSessionContextValue {
@@ -15,6 +17,8 @@ interface QuizSessionContextValue {
   updateDraftAnswerLocal: (questionId: string, value: string) => void;
   setCurrentIndexLocal: (indexOrUpdater: number | ((prevIndex: number) => number)) => void;
   updateQuestionsLocal: (questions: PublicQuestion[]) => void;
+  setQuestionTimeLimitLocal: (limitSec: number) => void;
+  updateQuestionRemainingLocal: (questionId: string, remainingSec: number) => void;
   setLastResult: (result: QuizResult | null) => void;
   clearActiveSession: () => void;
 }
@@ -108,6 +112,37 @@ export const QuizSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
   }, []);
 
+  const setQuestionTimeLimitLocal = useCallback((limitSec: number) => {
+    setActiveSessionState((prev) => {
+      if (!prev) return prev;
+      if (prev.questionTimeLimitSec === limitSec) return prev;
+      const updated: StoredActiveSession = {
+        ...prev,
+        questionTimeLimitSec: limitSec,
+      };
+      saveJson(ACTIVE_SESSION_KEY, updated);
+      return updated;
+    });
+  }, []);
+
+  const updateQuestionRemainingLocal = useCallback((questionId: string, remainingSec: number) => {
+    setActiveSessionState((prev) => {
+      if (!prev) return prev;
+      const currentMap = prev.questionRemainingSec ?? {};
+      const nextVal = Math.max(0, remainingSec);
+      if (currentMap[questionId] === nextVal) return prev;
+      const updated: StoredActiveSession = {
+        ...prev,
+        questionRemainingSec: {
+          ...currentMap,
+          [questionId]: nextVal,
+        },
+      };
+      saveJson(ACTIVE_SESSION_KEY, updated);
+      return updated;
+    });
+  }, []);
+
   const setLastResult = useCallback((result: QuizResult | null) => {
     setLastResultState(result);
     saveJson(LAST_RESULT_KEY, result);
@@ -127,6 +162,8 @@ export const QuizSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         updateDraftAnswerLocal,
         setCurrentIndexLocal,
         updateQuestionsLocal,
+        setQuestionTimeLimitLocal,
+        updateQuestionRemainingLocal,
         setLastResult,
         clearActiveSession,
       }}

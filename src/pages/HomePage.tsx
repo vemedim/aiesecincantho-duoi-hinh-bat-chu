@@ -23,7 +23,7 @@ import {
 import { useQuizSession } from '../context/QuizSessionContext';
 import type { QuizPublicState } from '../types/quiz';
 import { isSupabaseConfigured } from '../lib/supabase';
-import { resetDemoClientToken } from '../utils/format';
+import { formatDurationVietnamese, resetDemoClientToken } from '../utils/format';
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
@@ -132,6 +132,11 @@ export const HomePage: React.FC = () => {
         answers: mergedAnswers,
         currentIndex:
           activeSession?.attempt.id === response.attempt.id ? activeSession.currentIndex : 0,
+        questionTimeLimitSec: publicState?.question_time_limit_seconds ?? 0,
+        questionRemainingSec:
+          activeSession?.attempt.id === response.attempt.id
+            ? activeSession.questionRemainingSec
+            : {},
       });
       navigate('/play');
     } catch (err) {
@@ -197,7 +202,11 @@ export const HomePage: React.FC = () => {
                     </span>
                     <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1 rounded-full whitespace-nowrap">
                       <Clock className="w-4 h-4 text-[#FFE066] shrink-0" />
-                      Tính giờ tự động
+                      {publicState.question_time_limit_seconds > 0
+                        ? `Tối đa ${formatDurationVietnamese(
+                            publicState.question_time_limit_seconds * 1000
+                          )} / câu`
+                        : 'Tính giờ tự động'}
                     </span>
                     <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1 rounded-full whitespace-nowrap">
                       <Trophy className="w-4 h-4 text-[#FFE066] shrink-0" />

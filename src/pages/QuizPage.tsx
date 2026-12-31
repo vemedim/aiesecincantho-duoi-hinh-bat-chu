@@ -4,6 +4,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Timer,
+  Lock,
   Check,
   Send,
   AlertTriangle,
@@ -19,6 +21,7 @@ import { AnswerLetterBoxes } from '../components/AnswerLetterBoxes';
 import { useQuizSession } from '../context/QuizSessionContext';
 import {
   getClientAttemptStatus,
+  getQuizPublicState,
   saveDraftAnswer,
   startQuizAttempt,
   submitQuizAttempt,
@@ -36,6 +39,8 @@ export const QuizPage: React.FC = () => {
     updateDraftAnswerLocal,
     setCurrentIndexLocal,
     updateQuestionsLocal,
+    setQuestionTimeLimitLocal,
+    updateQuestionRemainingLocal,
     setLastResult,
     clearActiveSession,
   } = useQuizSession();
@@ -44,6 +49,7 @@ export const QuizPage: React.FC = () => {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [slideDir, setSlideDir] = useState<'next' | 'prev'>('next');
   const [imageError, setImageError] = useState(false);
+  const [timeoutNotice, setTimeoutNotice] = useState<string | null>(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [zoomedImage, setZoomedImage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -56,10 +62,12 @@ export const QuizPage: React.FC = () => {
   const hasSubmittedRef = useRef(false);
   const navLockUntilRef = useRef<number>(0);
   const didSyncQuestionsRef = useRef(false);
+  const autoSubmitTriggeredRef = useRef(false);
 
   const attemptId = activeSession?.attempt.id ?? null;
   const startedAtIso = activeSession?.attempt.started_at ?? null;
   const isTimerStopped = showConfirmModal || submitting || isSubmitted;
+  const questionTimeLimitSec = activeSession?.questionTimeLimitSec ?? 0;
 
   // Redirect to home if no active attempt (skip when transitioning to /result after submit)
   useEffect(() => {
@@ -68,16 +76,18 @@ export const QuizPage: React.FC = () => {
     }
   }, [activeSession, navigate]);
 
-  // Verify attempt still exists (wasn't deleted by admin) & sync latest active questions once on mount
+  // Verify attempt still exists (wasn't deleted by admin) & sync latest questions + time limit once on mount
   useEffect(() => {
     if (didSyncQuestionsRef.current || !activeSession || hasSubmittedRef.current) return;
     didSyncQuestionsRef.current = true;
 
-    getClientAttemptStatus()
-      .then((statusRes) => {
+    Promise.all([getClientAttemptStatus(), getQuizPublicState()])
+      .then(([statusRes, pubState]) => {
         if (hasSubmittedRef.current) return null;
+        if (typeof pubState.question_time_limit_seconds === 'number') {
+          setQuestionTimeLimitLocal(pubState.question_time_limit_seconds);
+        }
         if (statusRes.status === 'none') {
-          // Admin deleted this player's attempt -> reset to home so they play from the start
           clearActiveSession();
           setLastResult(null);
           navigate('/', { replace: true });
@@ -105,7 +115,14 @@ export const QuizPage: React.FC = () => {
       .catch(() => {
         // Keep existing local questions if silent sync fails
       });
-  }, [activeSession, updateQuestionsLocal, setLastResult, clearActiveSession, navigate]);
+  }, [
+    activeSession,
+    updateQuestionsLocal,
+    setQuestionTimeLimitLocal,
+    setLastResult,
+    clearActiveSession,
+    navigate,
+  ]);
 
   // Live elapsed timer — stops immediately when confirm modal opens, submitting, or finished
   useEffect(() => {
@@ -126,6 +143,142 @@ export const QuizPage: React.FC = () => {
     : 0;
   const currentQuestion = activeSession?.questions[currentIndex];
   const currentAnswer = currentQuestion ? activeSession?.answers[currentQuestion.id] ?? '' : '';
+
+  const getQuestionRemaining = useCallback(
+    (qId: string): number => {
+      if (questionTimeLimitSec <= 0) return 0;
+      const saved = activeSession?.questionRemainingSec?.[qId];
+      if (typeof saved === 'number') {
+        return Math.max(0, Math.min(questionTimeLimitSec, saved));
+      }
+      return questionTimeLimitSec;
+    },
+    [activeSession?.questionRemainingSec, questionTimeLimitSec]
+  );
+
+  const currentRemainingSec = currentQuestion ? getQuestionRemaining(currentQuestion.id) : 0;
+  const isCurrentQuestionExpired = questionTimeLimitSec > 0 && currentRemainingSec <= 0;
+
+  // Auto-save answer to backend
+  const persistAnswer = useCallback(
+    async (questionId: string, answerText: string) => {
+      if (!activeSession || hasSubmittedRef.current) return;
+      const trimmed = answerText.trim();
+      if (lastSavedRef.current[questionId] === trimmed) return;
+
+      setSaveState('saving');
+      try {
+        await saveDraftAnswer(
+          activeSession.attempt.id,
+          activeSession.attempt.attempt_secret,
+          questionId,
+          trimmed
+        );
+        lastSavedRef.current[questionId] = trimmed;
+        setSaveState('saved');
+      } catch {
+        setSaveState('idle');
+      }
+    },
+    [activeSession]
+  );
+
+  const handleFinalSubmit = useCallback(async () => {
+    if (!activeSession || submitting || hasSubmittedRef.current) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const result = await submitQuizAttempt(
+        activeSession.attempt.id,
+        activeSession.attempt.attempt_secret,
+        activeSession.answers
+      );
+      hasSubmittedRef.current = true;
+      setIsSubmitted(true);
+      setElapsedMs(result.duration_ms);
+      setLastResult(result);
+      clearActiveSession();
+      navigate('/result', { replace: true });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Không thể nộp bài. Vui lòng thử lại.';
+      if (msg.includes('không tồn tại') || msg.includes('không hợp lệ')) {
+        clearActiveSession();
+        setLastResult(null);
+        navigate('/', { replace: true });
+        return;
+      }
+      setErrorMsg(msg);
+      setShowConfirmModal(false);
+    } finally {
+      setSubmitting(false);
+    }
+  }, [activeSession, submitting, setLastResult, clearActiveSession, navigate]);
+
+  // Per-question countdown timer (when question_time_limit_seconds > 0)
+  useEffect(() => {
+    if (
+      !activeSession ||
+      !currentQuestion ||
+      questionTimeLimitSec <= 0 ||
+      isTimerStopped ||
+      currentRemainingSec <= 0
+    ) {
+      return;
+    }
+
+    const qId = currentQuestion.id;
+    const timer = window.setTimeout(() => {
+      const nextRemaining = Math.max(0, currentRemainingSec - 1);
+      updateQuestionRemainingLocal(qId, nextRemaining);
+
+      if (nextRemaining === 0) {
+        void persistAnswer(qId, currentAnswer);
+
+        // Find next non-expired question (prefer forward, then wrap around)
+        const qs = activeSession.questions;
+        let nextIdx = -1;
+        for (let offset = 1; offset < qs.length; offset++) {
+          const candidateIdx = (currentIndex + offset) % qs.length;
+          const candidateId = qs[candidateIdx].id;
+          const candidateRem =
+            candidateId === qId ? 0 : getQuestionRemaining(candidateId);
+          if (candidateRem > 0) {
+            nextIdx = candidateIdx;
+            break;
+          }
+        }
+
+        if (nextIdx !== -1) {
+          setTimeoutNotice(
+            `Hết thời gian Câu ${currentIndex + 1} — tự chuyển sang Câu ${nextIdx + 1}!`
+          );
+          window.setTimeout(() => setTimeoutNotice(null), 3500);
+          setSlideDir(nextIdx > currentIndex ? 'next' : 'prev');
+          setCurrentIndexLocal(nextIdx);
+        } else if (!autoSubmitTriggeredRef.current) {
+          // All questions expired -> auto-submit immediately
+          autoSubmitTriggeredRef.current = true;
+          setTimeoutNotice('Đã hết thời gian làm bài — hệ thống đang tự động nộp bài...');
+          void handleFinalSubmit();
+        }
+      }
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activeSession,
+    currentQuestion,
+    currentIndex,
+    currentAnswer,
+    currentRemainingSec,
+    questionTimeLimitSec,
+    isTimerStopped,
+    updateQuestionRemainingLocal,
+    persistAnswer,
+    getQuestionRemaining,
+    setCurrentIndexLocal,
+    handleFinalSubmit,
+  ]);
 
   // Preload adjacent puzzle images so transitions feel instant
   useEffect(() => {
@@ -154,30 +307,6 @@ export const QuizPage: React.FC = () => {
     }
   }, [currentIndex]);
 
-  // Auto-save answer to backend
-  const persistAnswer = useCallback(
-    async (questionId: string, answerText: string) => {
-      if (!activeSession || hasSubmittedRef.current) return;
-      const trimmed = answerText.trim();
-      if (lastSavedRef.current[questionId] === trimmed) return;
-
-      setSaveState('saving');
-      try {
-        await saveDraftAnswer(
-          activeSession.attempt.id,
-          activeSession.attempt.attempt_secret,
-          questionId,
-          trimmed
-        );
-        lastSavedRef.current[questionId] = trimmed;
-        setSaveState('saved');
-      } catch {
-        setSaveState('idle');
-      }
-    },
-    [activeSession]
-  );
-
   // Debounced auto-save while typing
   useEffect(() => {
     if (!currentQuestion || isSubmitted) return;
@@ -191,10 +320,10 @@ export const QuizPage: React.FC = () => {
 
   // Focus input gently on desktop without scrolling page past sticky header
   useEffect(() => {
-    if (window.innerWidth >= 768) {
+    if (window.innerWidth >= 768 && !isCurrentQuestionExpired) {
       inputRef.current?.focus({ preventScroll: true });
     }
-  }, [currentIndex]);
+  }, [currentIndex, isCurrentQuestionExpired]);
 
   if (!activeSession || !currentQuestion) {
     return null;
@@ -237,6 +366,7 @@ export const QuizPage: React.FC = () => {
   const isAtCharLimit = totalLetters !== null && typedLetterCount >= totalLetters;
 
   const handleAnswerChange = (rawValue: string, inputEl?: HTMLInputElement | null) => {
+    if (isCurrentQuestionExpired) return;
     const clamped = clampAnswerToWordLengths(rawValue, currentQuestion.word_lengths);
     if (inputEl && inputEl.value !== clamped) {
       inputEl.value = clamped;
@@ -258,36 +388,13 @@ export const QuizPage: React.FC = () => {
     }
   };
 
-  const handleFinalSubmit = async () => {
-    if (submitting || hasSubmittedRef.current) return;
-    setSubmitting(true);
-    setErrorMsg(null);
-    try {
-      const result = await submitQuizAttempt(
-        activeSession.attempt.id,
-        activeSession.attempt.attempt_secret,
-        activeSession.answers
-      );
-      hasSubmittedRef.current = true;
-      setIsSubmitted(true);
-      setElapsedMs(result.duration_ms);
-      setLastResult(result);
-      clearActiveSession();
-      navigate('/result', { replace: true });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Không thể nộp bài. Vui lòng thử lại.';
-      if (msg.includes('không tồn tại') || msg.includes('không hợp lệ')) {
-        clearActiveSession();
-        setLastResult(null);
-        navigate('/', { replace: true });
-        return;
-      }
-      setErrorMsg(msg);
-      setShowConfirmModal(false);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const questionTimerPercent =
+    questionTimeLimitSec > 0
+      ? Math.round((currentRemainingSec / questionTimeLimitSec) * 100)
+      : 100;
+  const isUrgent = questionTimeLimitSec > 0 && currentRemainingSec <= 5;
+  const isWarning =
+    questionTimeLimitSec > 0 && currentRemainingSec > 5 && currentRemainingSec <= 15;
 
   return (
     <Layout hideNavLinks>
@@ -306,7 +413,7 @@ export const QuizPage: React.FC = () => {
                 <div className="text-[11px] sm:text-xs font-bold text-[#037EF3] uppercase tracking-wide truncate">
                   {activeSession.attempt.player_name}
                 </div>
-                <div className="font-display text-base sm:text-lg font-bold text-slate-900">
+                <div className="font-display text-base sm:text-lg font-bold text-slate-900 whitespace-nowrap">
                   Câu {currentIndex + 1}/{totalQuestions}
                 </div>
               </div>
@@ -314,7 +421,7 @@ export const QuizPage: React.FC = () => {
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               {/* Auto-save indicator */}
-              <div className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100">
+              <div className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100 whitespace-nowrap">
                 {saveState === 'saving' ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#037EF3]" />
@@ -330,13 +437,14 @@ export const QuizPage: React.FC = () => {
 
               {/* Elapsed Timer */}
               <div
-                className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm tabular-nums ${
+                title="Tổng thời gian làm bài"
+                className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm tabular-nums whitespace-nowrap ${
                   isTimerStopped
                     ? 'bg-emerald-50 text-emerald-700'
                     : 'bg-blue-50 text-[#037EF3]'
                 }`}
               >
-                <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>{formatDurationCompact(elapsedMs)}</span>
               </div>
 
@@ -349,7 +457,7 @@ export const QuizPage: React.FC = () => {
                 }}
                 className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl bg-[#FFC845] hover:bg-[#F5BA2E] text-[#024A94] font-extrabold text-xs sm:text-sm transition-colors shadow-xs whitespace-nowrap touch-manipulation cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-3.5 h-3.5 shrink-0" />
                 <span>NỘP BÀI</span>
               </button>
             </div>
@@ -377,6 +485,7 @@ export const QuizPage: React.FC = () => {
             {activeSession.questions.map((q, idx) => {
               const hasAnswer = (activeSession.answers[q.id] ?? '').trim().length > 0;
               const isCurrent = idx === currentIndex;
+              const isExpired = questionTimeLimitSec > 0 && getQuestionRemaining(q.id) <= 0;
               return (
                 <button
                   key={q.id}
@@ -390,17 +499,33 @@ export const QuizPage: React.FC = () => {
                   className={`shrink-0 w-8 h-8 rounded-xl text-xs font-bold flex items-center justify-center transition-all touch-manipulation cursor-pointer ${
                     isCurrent
                       ? 'bg-[#037EF3] text-white ring-2 ring-[#FFC845] ring-offset-1 shadow-xs'
+                      : isExpired
+                      ? 'bg-slate-200 text-slate-400 border border-slate-300/70'
                       : hasAnswer
                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
                       : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                   }`}
                 >
-                  {hasAnswer && !isCurrent ? <Check className="w-3.5 h-3.5" /> : idx + 1}
+                  {isExpired && !isCurrent ? (
+                    <Lock className="w-3 h-3" />
+                  ) : hasAnswer && !isCurrent ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    idx + 1
+                  )}
                 </button>
               );
             })}
           </div>
         </div>
+
+        {/* Timeout notification toast */}
+        {timeoutNotice && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-bold flex items-center gap-2 animate-ce-pop">
+            <Timer className="w-4 h-4 shrink-0 text-amber-600" />
+            <span>{timeoutNotice}</span>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium flex items-center gap-2">
@@ -409,9 +534,48 @@ export const QuizPage: React.FC = () => {
           </div>
         )}
 
-        {/* Stable Main Puzzle Card Shell (never unmounts input/buttons on question change!) */}
+        {/* Stable Main Puzzle Card Shell */}
         <div className="bg-white rounded-3xl border border-blue-100 shadow-lg shadow-blue-900/5 overflow-hidden">
-          {/* Fixed-height responsive Image Stage -> zero layout jump & always visible */}
+          {/* Per-Question Countdown Bar (only shown when Admin sets a time limit per question) */}
+          {questionTimeLimitSec > 0 && (
+            <div className="px-4 sm:px-5 pt-3 pb-2 bg-white border-b border-blue-50 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                <span className="text-slate-500 whitespace-nowrap">
+                  Thời gian còn lại của Câu {currentIndex + 1}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full tabular-nums whitespace-nowrap ${
+                    isCurrentQuestionExpired
+                      ? 'bg-slate-100 text-slate-500'
+                      : isUrgent
+                      ? 'bg-red-100 text-red-700 animate-pulse'
+                      : isWarning
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-blue-50 text-[#037EF3]'
+                  }`}
+                >
+                  <Timer className="w-3.5 h-3.5 shrink-0" />
+                  {isCurrentQuestionExpired
+                    ? 'Hết giờ'
+                    : formatDurationCompact(currentRemainingSec * 1000)}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-700 ease-linear ${
+                    isCurrentQuestionExpired || isUrgent
+                      ? 'bg-red-500'
+                      : isWarning
+                      ? 'bg-amber-500'
+                      : 'bg-[#037EF3]'
+                  }`}
+                  style={{ width: `${questionTimerPercent}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Fixed-height responsive Image Stage */}
           <div className="relative bg-gradient-to-b from-blue-50/60 to-slate-50 p-3 sm:p-5 border-b border-blue-50 overflow-hidden">
             <div
               key={currentQuestion.id}
@@ -422,9 +586,7 @@ export const QuizPage: React.FC = () => {
               {imageError ? (
                 <div className="flex flex-col items-center justify-center gap-2 text-slate-400 text-sm p-4 text-center">
                   <ImageOff className="w-10 h-10 text-slate-300" />
-                  <p className="font-semibold text-slate-500">
-                    Không tải được hình ảnh câu này.
-                  </p>
+                  <p className="font-semibold text-slate-500">Không tải được hình ảnh câu này.</p>
                   <p className="text-xs text-slate-400">
                     Kiểm tra lại kết nối mạng hoặc liên hệ Ban Tổ Chức.
                   </p>
@@ -442,8 +604,8 @@ export const QuizPage: React.FC = () => {
                     onError={() => setImageError(true)}
                     className="max-h-full max-w-full object-contain rounded-2xl bg-white shadow-xs"
                   />
-                  <span className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900/65 text-white text-xs font-medium opacity-85 group-hover:opacity-100 transition-opacity">
-                    <ZoomIn className="w-3.5 h-3.5" />
+                  <span className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900/65 text-white text-xs font-medium opacity-85 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                    <ZoomIn className="w-3.5 h-3.5 shrink-0" />
                     Phóng to
                   </span>
                 </button>
@@ -464,7 +626,11 @@ export const QuizPage: React.FC = () => {
               <AnswerLetterBoxes
                 wordLengths={currentQuestion.word_lengths}
                 value={currentAnswer}
-                onBoxClick={() => inputRef.current?.focus({ preventScroll: true })}
+                onBoxClick={() => {
+                  if (!isCurrentQuestionExpired) {
+                    inputRef.current?.focus({ preventScroll: true });
+                  }
+                }}
               />
             )}
 
@@ -478,7 +644,7 @@ export const QuizPage: React.FC = () => {
                 </label>
                 {totalLetters !== null && (
                   <span
-                    className={`text-xs font-bold tabular-nums ${
+                    className={`text-xs font-bold tabular-nums whitespace-nowrap ${
                       isAtCharLimit ? 'text-emerald-600' : 'text-slate-400'
                     }`}
                   >
@@ -487,28 +653,46 @@ export const QuizPage: React.FC = () => {
                   </span>
                 )}
               </div>
-              <input
-                ref={inputRef}
-                id="quiz-answer-input"
-                type="text"
-                autoComplete="off"
-                autoCorrect="off"
-                enterKeyHint={isLast ? 'done' : 'next'}
-                value={currentAnswer}
-                onChange={(e) => handleAnswerChange(e.target.value, e.currentTarget)}
-                onCompositionEnd={(e) => handleAnswerChange(e.currentTarget.value, e.currentTarget)}
-                onBlur={() => void persistAnswer(currentQuestion.id, currentAnswer)}
-                onKeyDown={handleInputKeyDown}
-                placeholder="Nhập đáp án (tiếng Việt hoặc tiếng Anh)..."
-                className="w-full px-4 py-3.5 sm:py-4 rounded-2xl border-2 border-slate-200 bg-slate-50/70 focus:bg-white focus:border-[#037EF3] focus:ring-4 focus:ring-blue-100 outline-none text-slate-900 text-base sm:text-lg font-semibold transition-all"
-              />
-              <p className="hidden sm:block text-xs text-slate-400 mt-1.5">
-                Mẹo: Nhấn{' '}
-                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
-                  Enter
-                </kbd>{' '}
-                để chuyển nhanh sang câu tiếp theo.
-              </p>
+
+              {isCurrentQuestionExpired ? (
+                <div className="w-full px-4 py-3.5 sm:py-4 rounded-2xl border-2 border-slate-200 bg-slate-100 text-slate-500 text-sm sm:text-base font-semibold flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {currentAnswer || '(Chưa nhập đáp án trước khi hết giờ)'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 shrink-0 whitespace-nowrap">
+                    <Lock className="w-3.5 h-3.5" />
+                    Đã hết giờ
+                  </span>
+                </div>
+              ) : (
+                <input
+                  ref={inputRef}
+                  id="quiz-answer-input"
+                  type="text"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  enterKeyHint={isLast ? 'done' : 'next'}
+                  value={currentAnswer}
+                  onChange={(e) => handleAnswerChange(e.target.value, e.currentTarget)}
+                  onCompositionEnd={(e) =>
+                    handleAnswerChange(e.currentTarget.value, e.currentTarget)
+                  }
+                  onBlur={() => void persistAnswer(currentQuestion.id, currentAnswer)}
+                  onKeyDown={handleInputKeyDown}
+                  placeholder="Nhập đáp án (tiếng Việt hoặc tiếng Anh)..."
+                  className="w-full px-4 py-3.5 sm:py-4 rounded-2xl border-2 border-slate-200 bg-slate-50/70 focus:bg-white focus:border-[#037EF3] focus:ring-4 focus:ring-blue-100 outline-none text-slate-900 text-base sm:text-lg font-semibold transition-all"
+                />
+              )}
+
+              {!isCurrentQuestionExpired && (
+                <p className="hidden sm:block text-xs text-slate-400 mt-1.5">
+                  Mẹo: Nhấn{' '}
+                  <kbd className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
+                    Enter
+                  </kbd>{' '}
+                  để chuyển nhanh sang câu tiếp theo.
+                </p>
+              )}
             </div>
 
             {/* Stable Bottom Navigation Buttons */}
@@ -519,7 +703,7 @@ export const QuizPage: React.FC = () => {
                 onClick={() => stepQuestion(-1)}
                 className="min-h-[48px] inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-3 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold text-sm sm:text-base transition-all touch-manipulation whitespace-nowrap cursor-pointer"
               >
-                <ChevronLeft className="w-5 h-5" />
+                <ChevronLeft className="w-5 h-5 shrink-0" />
                 <span>Câu trước</span>
               </button>
 
@@ -530,7 +714,7 @@ export const QuizPage: React.FC = () => {
                   className="min-h-[48px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-5 sm:px-8 py-3 rounded-2xl bg-[#037EF3] hover:bg-[#0263C7] active:scale-[0.98] text-white font-bold text-sm sm:text-base shadow-md shadow-blue-500/20 transition-all touch-manipulation whitespace-nowrap cursor-pointer"
                 >
                   <span>Câu tiếp theo</span>
-                  <ChevronRight className="w-5 h-5" />
+                  <ChevronRight className="w-5 h-5 shrink-0" />
                 </button>
               ) : (
                 <button
@@ -541,7 +725,7 @@ export const QuizPage: React.FC = () => {
                   }}
                   className="min-h-[48px] flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 sm:px-8 py-3 rounded-2xl bg-[#FFC845] hover:bg-[#F5BA2E] active:scale-[0.98] text-[#024A94] font-extrabold text-sm sm:text-base shadow-md shadow-amber-400/25 transition-all touch-manipulation whitespace-nowrap cursor-pointer"
                 >
-                  <Send className="w-5 h-5" />
+                  <Send className="w-5 h-5 shrink-0" />
                   <span>NỘP BÀI</span>
                 </button>
               )}

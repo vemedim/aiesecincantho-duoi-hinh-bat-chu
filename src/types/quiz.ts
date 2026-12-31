@@ -7,6 +7,7 @@ export interface QuizPublicState {
   enable_member_code: boolean;
   require_member_code: boolean;
   show_public_leaderboard: boolean;
+  question_time_limit_seconds: number;
   question_count: number;
 }
 

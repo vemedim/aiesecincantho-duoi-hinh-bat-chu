@@ -24,6 +24,7 @@ import {
   Loader2,
   AlertCircle,
   Save,
+  Timer,
 } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { QuestionModal } from '../components/admin/QuestionModal';
@@ -1002,6 +1003,108 @@ export const AdminPage: React.FC = () => {
                   className="w-5 h-5 accent-[#037EF3] mt-0.5 cursor-pointer"
                 />
               </label>
+
+              {/* Per-question time limit (0 = unlimited, max 600s = 10 minutes) */}
+              <div className="md:col-span-2 p-4 sm:p-5 rounded-2xl border border-blue-100 bg-blue-50/40 space-y-3.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#037EF3] text-white flex items-center justify-center shrink-0 mt-0.5">
+                      <Timer className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="font-bold text-slate-900 text-sm">
+                        Giới hạn thời gian mỗi câu (tối đa 10 phút)
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        Đặt <strong>0 phút 0 giây</strong> để không giới hạn. Hết giờ mỗi câu sẽ tự
+                        khóa đáp án câu đó và chuyển sang câu tiếp theo.
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-white border border-blue-100 text-xs font-extrabold text-[#037EF3] whitespace-nowrap">
+                    {(settings.question_time_limit_seconds ?? 0) > 0
+                      ? `${Math.floor((settings.question_time_limit_seconds ?? 0) / 60)} phút ${
+                          (settings.question_time_limit_seconds ?? 0) % 60
+                        } giây / câu`
+                      : 'Không giới hạn'}
+                  </span>
+                </div>
+
+                {/* Quick Presets */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: 'Không giới hạn', sec: 0 },
+                    { label: '30 giây', sec: 30 },
+                    { label: '45 giây', sec: 45 },
+                    { label: '1 phút', sec: 60 },
+                    { label: '2 phút', sec: 120 },
+                    { label: '5 phút', sec: 300 },
+                    { label: '10 phút', sec: 600 },
+                  ].map((preset) => {
+                    const active = (settings.question_time_limit_seconds ?? 0) === preset.sec;
+                    return (
+                      <button
+                        key={preset.sec}
+                        type="button"
+                        onClick={() =>
+                          setSettings({ ...settings, question_time_limit_seconds: preset.sec })
+                        }
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'bg-[#037EF3] text-white shadow-xs'
+                            : 'bg-white border border-blue-100 text-slate-600 hover:bg-blue-50 hover:text-[#037EF3]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Custom Minutes & Seconds inputs */}
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="q_limit_min" className="text-xs font-bold text-slate-600">
+                      Phút (0–10):
+                    </label>
+                    <input
+                      id="q_limit_min"
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={Math.floor((settings.question_time_limit_seconds ?? 0) / 60)}
+                      onChange={(e) => {
+                        const mins = Math.max(0, Math.min(10, parseInt(e.target.value, 10) || 0));
+                        const currSec = (settings.question_time_limit_seconds ?? 0) % 60;
+                        const total = mins === 10 ? 600 : mins * 60 + currSec;
+                        setSettings({ ...settings, question_time_limit_seconds: total });
+                      }}
+                      className="w-20 px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-[#037EF3] outline-none text-sm font-bold text-center tabular-nums"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="q_limit_sec" className="text-xs font-bold text-slate-600">
+                      Giây (0–59):
+                    </label>
+                    <input
+                      id="q_limit_sec"
+                      type="number"
+                      min={0}
+                      max={59}
+                      disabled={Math.floor((settings.question_time_limit_seconds ?? 0) / 60) >= 10}
+                      value={(settings.question_time_limit_seconds ?? 0) % 60}
+                      onChange={(e) => {
+                        const secs = Math.max(0, Math.min(59, parseInt(e.target.value, 10) || 0));
+                        const currMin = Math.floor((settings.question_time_limit_seconds ?? 0) / 60);
+                        const total = Math.min(600, currMin * 60 + secs);
+                        setSettings({ ...settings, question_time_limit_seconds: total });
+                      }}
+                      className="w-20 px-3 py-2 rounded-xl border border-slate-200 bg-white disabled:bg-slate-100 disabled:text-slate-400 focus:border-[#037EF3] outline-none text-sm font-bold text-center tabular-nums"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="space-y-4 pt-2 border-t border-slate-100">
