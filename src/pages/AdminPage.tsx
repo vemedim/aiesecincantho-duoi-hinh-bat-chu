@@ -16,6 +16,7 @@ import {
   FileSpreadsheet,
   RefreshCw,
   Eye,
+  EyeOff,
   CheckCircle2,
   XCircle,
   Search,
@@ -59,6 +60,7 @@ export const AdminPage: React.FC = () => {
   // Login form state
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
@@ -321,15 +323,26 @@ export const AdminPage: React.FC = () => {
               <label htmlFor="admin_password" className="block text-sm font-bold text-slate-700 mb-1.5">
                 Mật khẩu
               </label>
-              <input
-                id="admin_password"
-                type="password"
-                required={isSupabaseConfigured}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-[#037EF3] focus:ring-4 focus:ring-blue-100 outline-none text-sm font-medium"
-              />
+              <div className="relative">
+                <input
+                  id="admin_password"
+                  type={showPassword ? 'text' : 'password'}
+                  required={isSupabaseConfigured}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pl-4 pr-11 py-3 rounded-xl border border-slate-200 focus:border-[#037EF3] focus:ring-4 focus:ring-blue-100 outline-none text-sm font-medium"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <button
