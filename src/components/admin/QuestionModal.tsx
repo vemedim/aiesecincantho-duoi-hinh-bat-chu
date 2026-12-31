@@ -1,6 +1,16 @@
 import React, { useState, useRef } from 'react';
-import { X, Upload, Plus, Trash2, Loader2, Image as ImageIcon, AlertCircle } from 'lucide-react';
-import type { AdminQuestion } from '../../types/quiz';
+import {
+  X,
+  Upload,
+  Plus,
+  Trash2,
+  Loader2,
+  Image as ImageIcon,
+  AlertCircle,
+  ArrowUp,
+  ArrowDown,
+} from 'lucide-react';
+import type { AdminQuestion, ExplanationImageItem } from '../../types/quiz';
 import { adminUploadQuestionImage, adminUpsertQuestion } from '../../services/quizService';
 import { AnswerLetterBoxes } from '../AnswerLetterBoxes';
 import { computeWordLengths } from '../../utils/format';
@@ -25,9 +35,15 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
     question?.accepted_answers ?? []
   );
   const [explanation, setExplanation] = useState(question?.explanation ?? '');
-  const [explanationImageUrl, setExplanationImageUrl] = useState(
-    question?.explanation_image_url ?? ''
-  );
+  const [explanationImages, setExplanationImages] = useState<ExplanationImageItem[]>(() => {
+    if (question?.explanation_images && question.explanation_images.length > 0) {
+      return question.explanation_images;
+    }
+    if (question?.explanation_image_url) {
+      return [{ url: question.explanation_image_url, caption: '' }];
+    }
+    return [];
+  });
   const [variantDraft, setVariantDraft] = useState('');
   const [isActive, setIsActive] = useState(question?.is_active ?? true);
 
@@ -55,20 +71,45 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
     }
   };
 
-  const handleExplFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleExplFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     setErrorMsg(null);
     setUploadingExpl(true);
     try {
-      const publicUrl = await adminUploadQuestionImage(file, 'explanations');
-      setExplanationImageUrl(publicUrl);
+      const uploaded: ExplanationImageItem[] = [];
+      for (const file of files) {
+        const publicUrl = await adminUploadQuestionImage(file, 'explanations');
+        uploaded.push({ url: publicUrl, caption: '' });
+      }
+      setExplanationImages((prev) => [...prev, ...uploaded]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Không thể tải ảnh giải thích lên.');
     } finally {
       setUploadingExpl(false);
       if (explFileInputRef.current) explFileInputRef.current.value = '';
     }
+  };
+
+  const updateExplCaption = (idx: number, caption: string) => {
+    setExplanationImages((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, caption } : item))
+    );
+  };
+
+  const moveExplImage = (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= explanationImages.length) return;
+    setExplanationImages((prev) => {
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(target, 0, moved);
+      return copy;
+    });
+  };
+
+  const removeExplImage = (idx: number) => {
+    setExplanationImages((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const addVariant = () => {
@@ -122,7 +163,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
         correct_answer: correctAnswer.trim(),
         accepted_answers: finalVariants,
         explanation: explanation.trim(),
-        explanation_image_url: explanationImageUrl.trim(),
+        explanation_images: explanationImages,
       });
       await onSaved();
       onClose();
@@ -333,75 +374,107 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
               />
             </div>
 
-            {/* Optional Explanation Image Upload */}
-            <div className="space-y-2">
-              <label className="block text-xs font-bold text-slate-700">
-                Ảnh minh họa giải thích từng cụm{' '}
-                <span className="text-slate-400 font-normal">(không bắt buộc)</span>
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-3 items-center">
-                <div className="h-28 rounded-xl border-2 border-dashed border-amber-200 bg-white flex items-center justify-center overflow-hidden p-1.5">
-                  {explanationImageUrl ? (
-                    <img
-                      src={explanationImageUrl}
-                      alt="Xem trước ảnh giải thích"
-                      className="max-h-full max-w-full object-contain rounded-lg"
-                    />
+            {/* Multi-Image Explanation Upload (for multi-part / multi-clue puzzles) */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Ảnh minh họa giải thích từng cụm{' '}
+                  <span className="text-slate-400 font-normal">
+                    (chọn được nhiều ảnh — VD: cụm 1, cụm 2, cụm 3...)
+                  </span>
+                </label>
+                <input
+                  ref={explFileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                  onChange={handleExplFilesChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingExpl}
+                  onClick={() => explFileInputRef.current?.click()}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  {uploadingExpl ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Đang tải...</span>
+                    </>
                   ) : (
-                    <div className="text-center text-slate-400 text-[11px] space-y-1">
-                      <ImageIcon className="w-6 h-6 mx-auto text-amber-300" />
-                      <p>Chưa có ảnh giải thích</p>
-                    </div>
+                    <>
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>+ Thêm ảnh giải thích</span>
+                    </>
                   )}
-                </div>
+                </button>
+              </div>
 
-                <div className="space-y-2">
-                  <input
-                    ref={explFileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-                    onChange={handleExplFileChange}
-                    className="hidden"
-                  />
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={uploadingExpl}
-                      onClick={() => explFileInputRef.current?.click()}
-                      className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              {explanationImages.length === 0 ? (
+                <div className="rounded-xl border-2 border-dashed border-amber-200 bg-white/80 py-4 px-3 text-center text-xs text-slate-400">
+                  Chưa có ảnh giải thích nào. Bạn có thể bấm nút <strong>+ Thêm ảnh giải thích</strong> để tải 1 hoặc nhiều hình (cụm 1, cụm 2, cụm 3...).
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {explanationImages.map((img, idx) => (
+                    <div
+                      key={`${img.url}-${idx}`}
+                      className="rounded-xl bg-white border border-amber-200/80 p-2.5 flex items-center gap-3"
                     >
-                      {uploadingExpl ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>Đang tải...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>Tải ảnh giải thích</span>
-                        </>
-                      )}
-                    </button>
-                    {explanationImageUrl && (
+                      <div className="flex flex-col items-center gap-1 shrink-0">
+                        <span className="text-[11px] font-extrabold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-md whitespace-nowrap">
+                          Cụm {idx + 1}
+                        </span>
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveExplImage(idx, -1)}
+                            className="p-1 rounded bg-slate-100 hover:bg-amber-100 disabled:opacity-30 text-slate-600 cursor-pointer"
+                            title="Lên trên"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === explanationImages.length - 1}
+                            onClick={() => moveExplImage(idx, 1)}
+                            className="p-1 rounded bg-slate-100 hover:bg-amber-100 disabled:opacity-30 text-slate-600 cursor-pointer"
+                            title="Xuống dưới"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <img
+                        src={img.url}
+                        alt={`Ảnh giải thích cụm ${idx + 1}`}
+                        className="w-20 h-16 object-contain rounded-lg bg-slate-50 border border-slate-100 shrink-0"
+                      />
+
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={img.caption ?? ''}
+                        onChange={(e) => updateExplCaption(idx, e.target.value)}
+                        placeholder={`Chú thích cho Cụm ${idx + 1} (không bắt buộc)...`}
+                        className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 focus:border-[#037EF3] outline-none"
+                      />
+
                       <button
                         type="button"
-                        onClick={() => setExplanationImageUrl('')}
-                        className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                        onClick={() => removeExplImage(idx)}
+                        className="p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 shrink-0 cursor-pointer"
+                        title="Xóa ảnh này"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Xóa ảnh</span>
                       </button>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    value={explanationImageUrl}
-                    onChange={(e) => setExplanationImageUrl(e.target.value)}
-                    placeholder="Hoặc dán URL ảnh giải thích..."
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 focus:border-[#037EF3] outline-none"
-                  />
+                    </div>
+                  ))}
                 </div>
-              </div>
+              )}
             </div>
           </div>
 

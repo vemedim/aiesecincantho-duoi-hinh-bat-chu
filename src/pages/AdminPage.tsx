@@ -637,16 +637,26 @@ export const AdminPage: React.FC = () => {
                         <p className="text-xs text-slate-500">Gợi ý: {q.prompt_hint}</p>
                       )}
 
-                      {(q.explanation || q.explanation_image_url) && (
+                      {(q.explanation ||
+                        (q.explanation_images && q.explanation_images.length > 0) ||
+                        q.explanation_image_url) && (
                         <div className="flex flex-wrap items-center gap-2 text-xs text-amber-800 bg-amber-50/70 border border-amber-100 rounded-lg px-2.5 py-1.5">
                           {q.explanation && (
                             <span className="line-clamp-2">💡 Giải thích: {q.explanation}</span>
                           )}
-                          {q.explanation_image_url && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 font-bold whitespace-nowrap">
-                              🖼️ Có ảnh giải thích
-                            </span>
-                          )}
+                          {(() => {
+                            const imgCount =
+                              q.explanation_images && q.explanation_images.length > 0
+                                ? q.explanation_images.length
+                                : q.explanation_image_url
+                                ? 1
+                                : 0;
+                            return imgCount > 0 ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 font-bold whitespace-nowrap">
+                                🖼️ {imgCount} ảnh giải thích
+                              </span>
+                            ) : null;
+                          })()}
                         </div>
                       )}
                     </div>

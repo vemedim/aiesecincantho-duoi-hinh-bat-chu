@@ -54,6 +54,11 @@ export interface QuizResult {
   already_submitted?: boolean;
 }
 
+export interface ExplanationImageItem {
+  url: string;
+  caption?: string;
+}
+
 export interface AttemptReviewItem {
   question_id: string;
   order_index: number;
@@ -62,6 +67,7 @@ export interface AttemptReviewItem {
   correct_answer: string;
   explanation: string;
   explanation_image_url?: string;
+  explanation_images?: ExplanationImageItem[];
   is_correct: boolean;
 }
 
@@ -96,6 +102,7 @@ export interface AdminQuestion {
   accepted_answers: string[];
   explanation?: string;
   explanation_image_url?: string;
+  explanation_images?: ExplanationImageItem[];
   created_at?: string;
   updated_at?: string;
 }

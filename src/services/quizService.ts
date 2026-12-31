@@ -4,6 +4,7 @@ import type {
   AdminParticipant,
   AdminQuestion,
   AttemptReviewItem,
+  ExplanationImageItem,
   LeaderboardEntry,
   PublicQuestion,
   QuizPublicState,
@@ -570,6 +571,12 @@ export async function getAttemptReview(
         correct_answer: q.correct_answer,
         explanation: q.explanation ?? '',
         explanation_image_url: q.explanation_image_url ?? '',
+        explanation_images:
+          q.explanation_images && q.explanation_images.length > 0
+            ? q.explanation_images
+            : q.explanation_image_url
+            ? [{ url: q.explanation_image_url, caption: '' }]
+            : [],
         is_correct: Boolean(ans?.is_correct),
       };
     });
@@ -773,7 +780,24 @@ export async function adminUpsertQuestion(input: {
   accepted_answers: string[];
   explanation?: string;
   explanation_image_url?: string;
+  explanation_images?: ExplanationImageItem[];
 }): Promise<string> {
+  const cleanExplanationImages: ExplanationImageItem[] = (input.explanation_images ?? [])
+    .map((item) => ({
+      url: (item.url ?? '').trim(),
+      caption: (item.caption ?? '').trim().slice(0, 200),
+    }))
+    .filter((item) => item.url.length > 0);
+
+  if (cleanExplanationImages.length === 0 && input.explanation_image_url?.trim()) {
+    cleanExplanationImages.push({
+      url: input.explanation_image_url.trim(),
+      caption: '',
+    });
+  }
+
+  const firstExplUrl = cleanExplanationImages[0]?.url ?? '';
+
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase.rpc('admin_upsert_question', {
       p_id: input.id ?? null,
@@ -784,7 +808,8 @@ export async function adminUpsertQuestion(input: {
       p_correct_answer: input.correct_answer,
       p_accepted_answers: input.accepted_answers,
       p_explanation: input.explanation ?? '',
-      p_explanation_image_url: input.explanation_image_url ?? '',
+      p_explanation_image_url: firstExplUrl,
+      p_explanation_images: cleanExplanationImages,
     });
     if (error) throw formatRpcError(error);
     return String(data);
@@ -796,7 +821,6 @@ export async function adminUpsertQuestion(input: {
     new Set(input.accepted_answers.map((s) => s.trim()).filter(Boolean))
   );
   const cleanExplanation = (input.explanation ?? '').trim().slice(0, 1000);
-  const cleanExplanationImageUrl = (input.explanation_image_url ?? '').trim();
 
   if (input.id) {
     const idx = db.questions.findIndex((q) => q.id === input.id);
@@ -810,7 +834,8 @@ export async function adminUpsertQuestion(input: {
       correct_answer: input.correct_answer.trim(),
       accepted_answers: cleanAccepted,
       explanation: cleanExplanation,
-      explanation_image_url: cleanExplanationImageUrl,
+      explanation_image_url: firstExplUrl,
+      explanation_images: cleanExplanationImages,
       updated_at: now,
     };
     writeDemoDb(db);
@@ -827,7 +852,8 @@ export async function adminUpsertQuestion(input: {
     correct_answer: input.correct_answer.trim(),
     accepted_answers: cleanAccepted,
     explanation: cleanExplanation,
-    explanation_image_url: cleanExplanationImageUrl,
+    explanation_image_url: firstExplUrl,
+    explanation_images: cleanExplanationImages,
     created_at: now,
     updated_at: now,
   });
