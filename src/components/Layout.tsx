@@ -19,17 +19,17 @@ export const Layout: React.FC<LayoutProps> = ({ children, hideNavLinks = false }
       {/* Top Navbar */}
       <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-blue-100/80">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <Link to="/" className="flex items-center gap-2.5 group">
+          <Link to="/" className="flex items-center gap-2.5 group min-w-0">
             <img
               src="/ce-favicon.svg"
               alt="Cê"
-              className="w-9 h-9 rounded-xl shadow-sm transition-transform duration-200 group-hover:scale-105"
+              className="w-9 h-9 rounded-xl shadow-sm shrink-0 transition-transform duration-200 group-hover:scale-105"
             />
-            <div className="leading-tight">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#037EF3]">
+            <div className="leading-tight min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#037EF3] whitespace-nowrap">
                 Kick Off Chặng 2
               </div>
-              <div className="font-display text-sm sm:text-base font-bold text-slate-900">
+              <div className="font-display text-sm sm:text-base font-bold text-slate-900 whitespace-nowrap truncate">
                 Đố Em Bắt Được Cê?
               </div>
             </div>

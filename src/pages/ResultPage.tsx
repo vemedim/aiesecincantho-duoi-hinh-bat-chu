@@ -66,7 +66,9 @@ export const ResultPage: React.FC = () => {
                 HOÀN THÀNH THỬ THÁCH
               </span>
               <CeMascot mood="celebrate" size="lg" />
-              <h1 className="font-display text-2xl sm:text-3xl font-bold mt-1">{headline}</h1>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold mt-1 text-balance leading-snug">
+                {headline}
+              </h1>
               <p className="text-blue-100 text-sm sm:text-base max-w-md">
                 Chúc mừng <strong className="text-white">{lastResult.player_name}</strong> đã hoàn
                 thành bài chơi!

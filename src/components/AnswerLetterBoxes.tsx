@@ -66,12 +66,15 @@ export const AnswerLetterBoxes: React.FC<AnswerLetterBoxesProps> = ({
     }
   }
 
-  const isLongAnswer = totalLetters >= 14;
+  const maxWordLen = Math.max(...wordLengths);
   const boxSizeClass = compact
-    ? 'w-7 h-8 text-xs rounded-lg'
-    : isLongAnswer
-    ? 'w-8 h-9 sm:w-10 sm:h-11 text-sm sm:text-base rounded-xl'
+    ? 'w-6 h-7 sm:w-7 sm:h-8 text-xs rounded-lg'
+    : maxWordLen >= 11
+    ? 'w-6 h-7 sm:w-9 sm:h-10 text-xs sm:text-base rounded-lg'
+    : maxWordLen >= 8 || totalLetters >= 14
+    ? 'w-7 h-8 sm:w-10 sm:h-11 text-xs sm:text-base rounded-lg sm:rounded-xl'
     : 'w-9 h-10 sm:w-11 sm:h-12 text-base sm:text-lg rounded-xl';
+  const letterGapClass = maxWordLen >= 11 ? 'gap-0.5 sm:gap-1' : 'gap-1 sm:gap-1.5';
 
   return (
     <div
@@ -84,18 +87,21 @@ export const AnswerLetterBoxes: React.FC<AnswerLetterBoxesProps> = ({
     >
       {compact && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-500">
-          <span className="text-[#037EF3]">Xem trước ô chữ:</span>
-          <span className="px-2 py-0.5 rounded-full bg-white border border-blue-100 text-slate-600">
+          <span className="text-[#037EF3] whitespace-nowrap">Xem trước ô chữ:</span>
+          <span className="px-2 py-0.5 rounded-full bg-white border border-blue-100 text-slate-600 whitespace-nowrap">
             {totalLetters} ký tự
             {wordLengths.length > 1 ? ` • ${wordLengths.length} từ` : ''}
           </span>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-2.5">
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-2.5 max-w-full">
         {wordLengths.map((len, wIdx) => (
-          <React.Fragment key={`word-${wIdx}`}>
-            <div className="inline-flex flex-wrap items-center justify-center gap-1 sm:gap-1.5">
+          <div
+            key={`word-${wIdx}`}
+            className="inline-flex flex-nowrap items-center max-w-full overflow-x-auto no-scrollbar"
+          >
+            <div className={`inline-flex flex-nowrap items-center shrink-0 ${letterGapClass}`}>
               {Array.from({ length: len }).map((_, cIdx) => {
                 const char = filledGrid[wIdx][cIdx];
                 const isFilled = Boolean(char);
@@ -105,7 +111,7 @@ export const AnswerLetterBoxes: React.FC<AnswerLetterBoxesProps> = ({
                 return (
                   <div
                     key={`box-${wIdx}-${cIdx}`}
-                    className={`${boxSizeClass} flex items-center justify-center font-extrabold uppercase transition-all duration-150 border-2 ${
+                    className={`${boxSizeClass} shrink-0 flex items-center justify-center font-extrabold uppercase transition-all duration-150 border-2 ${
                       isFilled
                         ? 'border-[#037EF3] bg-white text-[#025BB5] shadow-xs scale-[1.02]'
                         : isActive
@@ -122,12 +128,12 @@ export const AnswerLetterBoxes: React.FC<AnswerLetterBoxesProps> = ({
               <span
                 aria-hidden="true"
                 title="Dấu cách giữa các từ"
-                className="inline-flex items-center justify-center px-1 text-blue-300 font-bold text-sm select-none"
+                className="inline-flex items-center justify-center pl-2 pr-0.5 text-blue-300 font-bold text-sm select-none shrink-0"
               >
                 ␣
               </span>
             )}
-          </React.Fragment>
+          </div>
         ))}
       </div>
     </div>

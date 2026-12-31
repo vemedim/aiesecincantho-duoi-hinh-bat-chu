@@ -141,12 +141,12 @@ export const HomePage: React.FC = () => {
 
             <div className="relative grid grid-cols-1 md:grid-cols-[1fr_auto] items-center gap-6 sm:gap-8">
               <div className="space-y-4 text-center md:text-left">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-sm border border-white/25 text-xs sm:text-sm font-bold tracking-wide text-[#FFE066]">
-                  <Sparkles className="w-4 h-4" />
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-sm border border-white/25 text-xs sm:text-sm font-bold tracking-wide text-[#FFE066] whitespace-nowrap">
+                  <Sparkles className="w-4 h-4 shrink-0" />
                   <span>{publicState?.subtitle || 'KICK OFF CHẶNG 2 • AIESEC'}</span>
                 </div>
 
-                <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-bold leading-tight tracking-tight">
+                <h1 className="font-display text-2xl sm:text-4xl lg:text-[40px] font-extrabold leading-snug tracking-tight text-balance">
                   {publicState?.title || 'ĐUỔI HÌNH BẮT CHỮ – ĐỐ EM BẮT ĐƯỢC CÊ?'}
                 </h1>
 
@@ -165,28 +165,28 @@ export const HomePage: React.FC = () => {
 
                 {publicState && publicState.question_count > 0 && (
                   <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 pt-1 text-xs sm:text-sm font-semibold text-blue-50">
-                    <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1 rounded-full">
-                      <ImageIcon className="w-4 h-4 text-[#FFE066]" />
+                    <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1 rounded-full whitespace-nowrap">
+                      <ImageIcon className="w-4 h-4 text-[#FFE066] shrink-0" />
                       {publicState.question_count} câu đố hình ảnh
                     </span>
-                    <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1 rounded-full">
-                      <Clock className="w-4 h-4 text-[#FFE066]" />
+                    <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1 rounded-full whitespace-nowrap">
+                      <Clock className="w-4 h-4 text-[#FFE066] shrink-0" />
                       Tính giờ tự động
                     </span>
-                    <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1 rounded-full">
-                      <Trophy className="w-4 h-4 text-[#FFE066]" />
+                    <span className="inline-flex items-center gap-1.5 bg-white/15 px-3 py-1 rounded-full whitespace-nowrap">
+                      <Trophy className="w-4 h-4 text-[#FFE066] shrink-0" />
                       1 điểm / câu đúng
                     </span>
                   </div>
                 )}
               </div>
 
-              <div className="flex flex-col items-center justify-center">
+              <div className="flex flex-col items-center justify-center shrink-0">
                 <CeMascot
                   mood={publicState?.is_quiz_open ? 'wave' : 'sleepy'}
                   size="lg"
                 />
-                <span className="mt-2 px-3 py-1 rounded-full bg-[#FFC845] text-[#025BB5] text-xs font-extrabold shadow-sm">
+                <span className="mt-2 px-3 py-1 rounded-full bg-[#FFC845] text-[#025BB5] text-xs font-extrabold shadow-sm whitespace-nowrap">
                   Mascot Sư Tử Cê 🦁
                 </span>
               </div>
