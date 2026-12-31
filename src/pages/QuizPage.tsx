@@ -17,7 +17,12 @@ import { Layout } from '../components/Layout';
 import { CeMascot } from '../components/CeMascot';
 import { AnswerLetterBoxes } from '../components/AnswerLetterBoxes';
 import { useQuizSession } from '../context/QuizSessionContext';
-import { saveDraftAnswer, startQuizAttempt, submitQuizAttempt } from '../services/quizService';
+import {
+  getClientAttemptStatus,
+  saveDraftAnswer,
+  startQuizAttempt,
+  submitQuizAttempt,
+} from '../services/quizService';
 import {
   clampAnswerToWordLengths,
   formatDurationCompact,
@@ -63,33 +68,37 @@ export const QuizPage: React.FC = () => {
     }
   }, [activeSession, navigate]);
 
-  // Sync latest active questions once on mount (picks up newly uploaded images & word_lengths)
+  // Verify attempt still exists (wasn't deleted by admin) & sync latest active questions once on mount
   useEffect(() => {
     if (didSyncQuestionsRef.current || !activeSession || hasSubmittedRef.current) return;
     didSyncQuestionsRef.current = true;
 
-    startQuizAttempt(activeSession.attempt.player_name, activeSession.attempt.member_code ?? '')
-      .then((res) => {
-        if (hasSubmittedRef.current) return;
-        if (res.state === 'already_submitted') {
+    getClientAttemptStatus()
+      .then((statusRes) => {
+        if (hasSubmittedRef.current) return null;
+        if (statusRes.status === 'none') {
+          // Admin deleted this player's attempt -> reset to home so they play from the start
+          clearActiveSession();
+          setLastResult(null);
+          navigate('/', { replace: true });
+          return null;
+        }
+        if (statusRes.status === 'submitted') {
           hasSubmittedRef.current = true;
           setIsSubmitted(true);
-          setLastResult({
-            attempt_id: res.attempt.attempt_id ?? res.attempt.id ?? '',
-            player_name: res.attempt.player_name,
-            score: res.attempt.score,
-            total_questions: res.attempt.total_questions,
-            started_at: res.attempt.started_at,
-            submitted_at: res.attempt.submitted_at,
-            duration_ms: res.attempt.duration_ms,
-            rank: res.attempt.rank,
-            already_submitted: true,
-          });
+          setLastResult(statusRes.result);
           clearActiveSession();
           navigate('/result', { replace: true });
-          return;
+          return null;
         }
-        if (res.questions.length > 0) {
+        return startQuizAttempt(
+          activeSession.attempt.player_name,
+          activeSession.attempt.member_code ?? ''
+        );
+      })
+      .then((res) => {
+        if (!res || hasSubmittedRef.current) return;
+        if (res.state === 'resumed' && res.questions.length > 0) {
           updateQuestionsLocal(res.questions);
         }
       })
@@ -266,7 +275,14 @@ export const QuizPage: React.FC = () => {
       clearActiveSession();
       navigate('/result', { replace: true });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Không thể nộp bài. Vui lòng thử lại.');
+      const msg = err instanceof Error ? err.message : 'Không thể nộp bài. Vui lòng thử lại.';
+      if (msg.includes('không tồn tại') || msg.includes('không hợp lệ')) {
+        clearActiveSession();
+        setLastResult(null);
+        navigate('/', { replace: true });
+        return;
+      }
+      setErrorMsg(msg);
       setShowConfirmModal(false);
     } finally {
       setSubmitting(false);

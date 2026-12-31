@@ -4,6 +4,7 @@ import { Trophy, Clock, Award, Home, Sparkles } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { CeMascot } from '../components/CeMascot';
 import { useQuizSession } from '../context/QuizSessionContext';
+import { getClientAttemptStatus } from '../services/quizService';
 import { formatDurationCompact, formatDurationVietnamese } from '../utils/format';
 
 function getCeCongratsMessage(score: number, total: number): { headline: string; message: string } {
@@ -38,13 +39,42 @@ function getCeCongratsMessage(score: number, total: number): { headline: string;
 
 export const ResultPage: React.FC = () => {
   const navigate = useNavigate();
-  const { lastResult } = useQuizSession();
+  const { lastResult, setLastResult, clearActiveSession } = useQuizSession();
+
+  const lastAttemptId = lastResult?.attempt_id ?? null;
 
   useEffect(() => {
-    if (!lastResult) {
+    if (!lastAttemptId) {
       navigate('/', { replace: true });
+      return;
     }
-  }, [lastResult, navigate]);
+
+    let mounted = true;
+    const verifyNotDeleted = () => {
+      getClientAttemptStatus()
+        .then((res) => {
+          if (!mounted) return;
+          if (res.status === 'none') {
+            // Admin deleted this player -> reset cleanly to home so they can play from scratch
+            clearActiveSession();
+            setLastResult(null);
+            navigate('/', { replace: true });
+          } else if (res.status === 'submitted') {
+            setLastResult(res.result);
+          }
+        })
+        .catch(() => {
+          // Ignore transient network errors
+        });
+    };
+
+    verifyNotDeleted();
+    window.addEventListener('focus', verifyNotDeleted);
+    return () => {
+      mounted = false;
+      window.removeEventListener('focus', verifyNotDeleted);
+    };
+  }, [lastAttemptId, navigate, setLastResult, clearActiveSession]);
 
   if (!lastResult) return null;
 

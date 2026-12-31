@@ -180,6 +180,48 @@ function formatRpcError(err: unknown): Error {
 // Public Player API
 // ----------------------------------------------------------------------------
 
+export type ClientAttemptStatus =
+  | { status: 'none' }
+  | { status: 'in_progress'; attempt_id: string }
+  | { status: 'submitted'; result: QuizResult };
+
+export async function getClientAttemptStatus(): Promise<ClientAttemptStatus> {
+  const clientToken = getOrCreateClientToken();
+
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.rpc('get_client_attempt_status', {
+      p_client_token: clientToken,
+    });
+    if (error) throw formatRpcError(error);
+    return data as ClientAttemptStatus;
+  }
+
+  const db = readDemoDb();
+  const existing = db.attempts.find((a) => a.client_token === clientToken);
+  if (!existing) {
+    return { status: 'none' };
+  }
+  if (existing.status === 'submitted') {
+    const ranked = sortSubmittedAttempts(db.attempts);
+    const rank = ranked.findIndex((r) => r.id === existing.id) + 1;
+    return {
+      status: 'submitted',
+      result: {
+        attempt_id: existing.id,
+        player_name: existing.player_name,
+        score: existing.score,
+        total_questions: existing.total_questions,
+        started_at: existing.started_at,
+        submitted_at: existing.submitted_at ?? existing.started_at,
+        duration_ms: existing.duration_ms ?? 0,
+        rank: rank > 0 ? rank : null,
+        already_submitted: true,
+      },
+    };
+  }
+  return { status: 'in_progress', attempt_id: existing.id };
+}
+
 export async function getQuizPublicState(): Promise<QuizPublicState> {
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase.rpc('get_quiz_public_state');

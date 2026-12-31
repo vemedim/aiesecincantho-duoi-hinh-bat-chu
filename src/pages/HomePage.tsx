@@ -15,7 +15,11 @@ import {
 } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { CeMascot } from '../components/CeMascot';
-import { getQuizPublicState, startQuizAttempt } from '../services/quizService';
+import {
+  getClientAttemptStatus,
+  getQuizPublicState,
+  startQuizAttempt,
+} from '../services/quizService';
 import { useQuizSession } from '../context/QuizSessionContext';
 import type { QuizPublicState } from '../types/quiz';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -35,20 +39,42 @@ export const HomePage: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
-    getQuizPublicState()
-      .then((state) => {
-        if (mounted) setPublicState(state);
-      })
-      .catch((err) => {
+
+    const syncState = async () => {
+      try {
+        const [state, attemptStatus] = await Promise.all([
+          getQuizPublicState(),
+          getClientAttemptStatus(),
+        ]);
+        if (!mounted) return;
+        setPublicState(state);
+
+        if (attemptStatus.status === 'none') {
+          // Admin deleted this player's attempt (or player hasn't played yet) -> reset to start fresh
+          clearActiveSession();
+          setLastResult(null);
+        } else if (attemptStatus.status === 'submitted') {
+          clearActiveSession();
+          setLastResult(attemptStatus.result);
+        }
+      } catch (err) {
         if (mounted) setErrorMsg(err instanceof Error ? err.message : 'Không thể tải dữ liệu.');
-      })
-      .finally(() => {
+      } finally {
         if (mounted) setLoading(false);
-      });
+      }
+    };
+
+    void syncState();
+
+    const handleFocus = () => {
+      void syncState();
+    };
+    window.addEventListener('focus', handleFocus);
     return () => {
       mounted = false;
+      window.removeEventListener('focus', handleFocus);
     };
-  }, []);
+  }, [clearActiveSession, setLastResult]);
 
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault();
